@@ -11,27 +11,36 @@ See `SPECIFICATION.md` for the functional specification and
 
 ## Status
 
-Phases 0–9 are complete. The extension discovers and tracks eligible windows
+Phases 0–11 are complete. The extension discovers and tracks eligible windows
 across workspaces, maintains one authoritative ordered window array, renders
 taskbar items with an animated focused pill, scrolling edge-faded title, hover
 tooltip, click actions, drag-and-drop reordering, and a right-click context
 menu. The layout dynamically distributes items between the taskbar and an
 overflow menu, expanding the focused pill leftward with persistent array
 reordering when needed. Open, close, pill, reorder, and overflow transitions
-are animated and cancel safely on rapid changes.
+are animated and cancel safely on rapid changes. A robustness pass covers
+same- and different-application windows, multiple workspaces, minimized and
+maximized states, dynamic titles, rapid lifecycle changes, panel-width changes,
+and repeated enable/disable reloads. Monitor hotplug remains unverified in the
+headless harness.
 
-See `docs/WINDOW_TRACKING.md` for the window filtering policy, tracker API,
-events, and limitations, `docs/WINDOW_ORDERING.md` for the authoritative
-ordering model, and `docs/TASKBAR_RENDERING.md` for the rendered taskbar and
-interactions.
+Documentation:
+
+- `docs/ARCHITECTURE.md` — component overview, data flow, panel integration.
+- `docs/WINDOW_TRACKING.md` — window filtering policy, tracker API and events.
+- `docs/WINDOW_ORDERING.md` — the authoritative ordering model.
+- `docs/TASKBAR_RENDERING.md` — pill, marquee, tooltip, interaction, overflow,
+  animations, and test coverage.
+- `docs/ENVIRONMENT.md` — isolated test environments and their limitations.
+- `docs/RELEASE.md` — packaging, verification, and release checklist.
 
 ## Project structure
 
 ```
 .
-├── docs/                  Development, environment, and tracking documentation
+├── docs/                  Architecture, tracking, environment, release docs
 ├── scripts/               Isolated test helpers
-├── src/                   Extension source modules
+├── src/                   Extension source modules (packed into the extension)
 ├── tests/automation/      GNOME Shell automation test scripts
 ├── tests/support/         Isolated test client helpers
 ├── IMPLEMENTATION_PLAN.md
@@ -64,8 +73,8 @@ Run the headless, fully isolated environment smoke test:
 The wrapper starts a headless GNOME Shell inside a private D-Bus session with a
 temporary `HOME` and private `XDG_RUNTIME_DIR`, then cleans up on exit.
 
-Pack the extension and run the Phase 1 lifecycle, Phase 2 tracking, and
-Phase 3 ordering tests:
+Pack the extension and run the automated phase tests
+(`tests/automation/phase1.js` … `phase10.js`):
 
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
@@ -96,6 +105,9 @@ gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
     --extension dist/gnome-minitaskbar@local.shell-extension.zip \
     tests/automation/phase9.js
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase10.js
 ```
 
 Additional automation scripts can be loaded the same way:
@@ -120,3 +132,24 @@ Optionally load an extension package inside it:
 ```
 
 See `docs/ENVIRONMENT.md` for environment details and known limitations.
+
+## Release
+
+The extension is packaged with:
+
+```sh
+mkdir -p dist
+gnome-extensions pack -f -o dist --extra-source=src .
+```
+
+The resulting `dist/gnome-minitaskbar@local.shell-extension.zip` contains only
+`metadata.json`, `extension.js`, `stylesheet.css`, and the JavaScript modules in
+`src/`. Documentation, tests, scripts, and the specification are not shipped.
+See `docs/RELEASE.md` for the verified contents and the release checklist.
+
+Install into a GNOME Shell 51 session (never the host session during
+development) with:
+
+```sh
+gnome-extensions install --force dist/gnome-minitaskbar@local.shell-extension.zip
+```

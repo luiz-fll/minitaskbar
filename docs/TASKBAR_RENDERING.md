@@ -140,9 +140,10 @@ width). No background-colored overlay is involved, so the text fades correctly
 over the focused pill, the panel, and the transparent overview panel, where a
 panel-derived color could never match. Short titles skip the mask entirely.
 
-The text color is resolved from the widget ancestry (the taskbar item's
-`panel-button` color), because `St.DrawingArea` has no color of its own and an
-unset color resolves to fully transparent rather than inheriting.
+The text color is supplied by the taskbar item while it is inside the panel
+(the `panel-button` style defines it). The marquee never queries the theme
+itself, so a closing item reparented to the UI group cannot produce
+"color not found" warnings.
 
 ## Tooltip
 
@@ -172,7 +173,11 @@ the monitor, and placed below the panel using the theme's own `-y-offset` value
 (the same custom property the dash uses for its label). It is non-reactive and
 non-focusable, shown for focused and inactive windows alike, displays the
 complete window title, and is removed from chrome and destroyed when hover
-ends.
+ends. Hover uses a 300 ms delay like the dash, and tooltips are suppressed for
+the duration of a taskbar drag so dragging across items cannot create and
+immediately destroy tooltip actors. If a tooltip is hidden before its first
+allocation, destruction is deferred one frame so Clutter cannot try to allocate
+a disposed actor.
 
 Horizontal position uses the label's **natural** preferred width, not its
 minimum. Measured in the isolated shell, `St.Label` with `dash-label` styling
@@ -283,8 +288,7 @@ The distribution algorithm:
 3. Otherwise, reserve the overflow button's own width plus spacing.
 4. Keep the longest prefix of the authoritative order that fits the remaining
    budget; everything after it is overflow.
-5. Reapply on order changes, focus changes, and panel width or monitor
-   configuration changes through a coalesced idle callback.
+5. Reapply on order changes, focus changes, and panel/left-box allocation changes or monitor configuration changes through a coalesced idle callback.
 
 The main taskbar therefore always shows an authoritative prefix and the
 overflow menu an authoritative suffix.
@@ -516,6 +520,18 @@ Phase 9 coverage:
   being removed after a mass window closure;
 - teardown during an active pill animation leaving no closing animations or
   taskbar actors behind.
+
+Phase 10 coverage (`tests/automation/phase10.js`):
+
+- three windows from one application sharing an app id and all having icons;
+- windows from distinct applications having distinct app ids;
+- windows on another workspace, sticky windows, and returning them, all staying tracked;
+- minimized and maximized state tracking and restoration;
+- a long title applied dynamically reaching both the accessible name and the marquee;
+- four windows opened and closed rapidly leaving no taskbar items;
+- shrinking and restoring available panel width by adding/removing a panel actor, with overflow appearing and shrinking accordingly;
+- five enable/disable reload cycles, each verifying destroyed buttons, cleared entries, and menu manager, panel left box, and UI-group actor counts returning to the disabled baseline;
+- final teardown followed by window activity that must not reach the destroyed tracker.
 
 ## Known limitations
 

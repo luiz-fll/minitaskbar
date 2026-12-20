@@ -15,6 +15,7 @@ const options = {
     transientTitle: null,
     modal: false,
     count: 1,
+    appId: 'org.gnome.MiniTaskbarTestClient',
 };
 
 for (let i = 0; i < ARGV.length; i++) {
@@ -33,6 +34,8 @@ for (let i = 0; i < ARGV.length; i++) {
         options.modal = true;
     else if (arg === '--count')
         options.count = Number.parseInt(ARGV[++i], 10);
+    else if (arg === '--app-id')
+        options.appId = ARGV[++i];
     else
         throw new Error(`Unknown argument: ${arg}`);
 }
@@ -42,7 +45,7 @@ GLib.set_application_name('Mini Taskbar Test');
 Gtk.init();
 
 const application = new Gtk.Application({
-    application_id: 'org.gnome.MiniTaskbarTestClient',
+    application_id: options.appId,
     flags: Gio.ApplicationFlags.NON_UNIQUE,
 });
 

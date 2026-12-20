@@ -149,12 +149,25 @@ async function waitForWindowByTitle(title) {
 async function focusWindow(window, description) {
     const start = Date.now();
     while (Date.now() - start < TIMEOUT_MS) {
+        if (global.display.focus_window?.get_id() === window.get_id()) {
+            // Require focus to stay put for a while; headless focus can
+            // bounce briefly while windows are mapped or unmapped.
+            let stable = true;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                await Scripting.sleep(100);
+                if (global.display.focus_window?.get_id() !== window.get_id()) {
+                    stable = false;
+                    break;
+                }
+            }
+            if (stable) {
+                await Scripting.waitLeisure();
+                return;
+            }
+        }
+
         Main.activateWindow(window);
         await Scripting.sleep(100);
-        if (global.display.focus_window?.get_id() === window.get_id()) {
-            await Scripting.waitLeisure();
-            return;
-        }
     }
     throw new Error(`Phase 8 assertion failed: could not focus ${description}`);
 }
@@ -221,6 +234,8 @@ async function runScenario() {
     await Scripting.waitLeisure();
     assert(dragButton.cursor_type === Clutter.CursorType.GRABBING,
         'drag begin must show a grabbing cursor');
+    assert(!dragButton.tooltipEnabled,
+        'drag begin must suspend hover tooltips');
 
     const lastOther = taskbar.buttons
         .filter(button => button.visible && button !== dragButton)
@@ -246,6 +261,8 @@ async function runScenario() {
     await Scripting.waitLeisure();
     assert(dragButton.cursor_type !== Clutter.CursorType.GRABBING,
         'drag end must restore the cursor');
+    assert(dragButton.tooltipEnabled,
+        'drag end must re-enable hover tooltips');
     assertConsistent(taskbar, order, 'after drag');
 
     // ---------------------------------------------------------------------

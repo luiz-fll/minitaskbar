@@ -137,6 +137,15 @@ animation on close with bookkeeping cleared, animated displacement on reorder,
 overflow button transition in and out, and teardown during an active animation.
 See `docs/TASKBAR_RENDERING.md`.
 
+The Phase 10 robustness test (`tests/automation/phase10.js`) verifies
+same-application and different-application windows, multiple workspaces and
+sticky windows, minimized/maximized states, long dynamic titles, rapid window
+opening/closing, available panel width changes, and five repeated
+enable/disable reload cycles. Each cycle checks that buttons, menus, panel
+children, and UI-group actors return to baseline, and the final teardown checks
+that no signals reach destroyed objects. Monitor configuration changes remain
+unverified in the headless harness. See `docs/TASKBAR_RENDERING.md`.
+
 ### Known limitations and noise
 
 - The wrapper uses the test tool's default 1280x720 virtual monitor unless

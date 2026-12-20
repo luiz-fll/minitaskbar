@@ -1,4 +1,5 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
@@ -15,6 +16,7 @@ const MARQUEE_SPEED_PX_PER_SECOND = 30;
 const FADE_WIDTH = 10;
 const TOOLTIP_GAP = 6;
 const ICON_TITLE_SPACING = 6;
+const TOOLTIP_DELAY_MS = 300;
 
 /**
  * One taskbar item representing a single eligible window.
@@ -59,6 +61,8 @@ export class WindowButton extends St.Button {
         this._iconSize = iconSize;
         this._iconActor = null;
         this._tooltip = null;
+        this._tooltipEnabled = true;
+        this._tooltipTimeoutId = 0;
         this._dragging = false;
         this._suppressClick = false;
         this._pillGeneration = 0;
@@ -86,6 +90,8 @@ export class WindowButton extends St.Button {
         this._syncFocused({animate: false});
 
         this.connect('notify::hover', () => this._onHoverChanged());
+        this.connect('notify::mapped', () => this._syncTextColor());
+        this.connect('style-changed', () => this._syncTextColor());
         this.connect('clicked', () => this._onClicked());
         this.connect('button-press-event', (_actor, event) =>
             this._onButtonPress(event));
@@ -165,6 +171,11 @@ export class WindowButton extends St.Button {
         return this._tooltip;
     }
 
+    /** @returns {boolean} whether hover may show the tooltip */
+    get tooltipEnabled() {
+        return this._tooltipEnabled;
+    }
+
     /**
      * Apply a tracker property change for this window.
      *
@@ -219,9 +230,23 @@ export class WindowButton extends St.Button {
         if (!this._tooltip)
             return;
 
-        Main.layoutManager.removeChrome(this._tooltip);
-        this._tooltip.destroy();
+        const tooltip = this._tooltip;
         this._tooltip = null;
+
+        if (tooltip.has_allocation()) {
+            Main.layoutManager.removeChrome(tooltip);
+            tooltip.destroy();
+            return;
+        }
+
+        // Destroying an actor whose first allocation is still queued makes
+        // Clutter try to allocate a disposed actor. Keep it alive but
+        // invisible for one frame, then remove it.
+        tooltip.opacity = 0;
+        GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 50, () => {
+            Main.layoutManager.removeChrome(tooltip);
+            tooltip.destroy();
+        });
     }
 
     /**
@@ -307,15 +332,13 @@ export class WindowButton extends St.Button {
 
     destroy() {
         this.remove_all_transitions();
+        this._cancelTooltipTimeout();
         if (this._dragging) {
             this._dragging = false;
             this.emit('drag-cancel');
         }
-        if (this._tooltip) {
-            Main.layoutManager.removeChrome(this._tooltip);
-            this._tooltip.destroy();
-            this._tooltip = null;
-        }
+        if (this._tooltip)
+            this.hideTooltip();
         if (this._marquee) {
             this._marquee.remove_all_transitions();
             this._marquee.destroy();
@@ -325,10 +348,51 @@ export class WindowButton extends St.Button {
     }
 
     _onHoverChanged() {
-        if (this.hover)
-            this.showTooltip();
-        else
+        if (this.hover && this._tooltipEnabled) {
+            this._scheduleTooltip();
+        } else {
+            this._cancelTooltipTimeout();
             this.hideTooltip();
+        }
+    }
+
+    /**
+     * Enable or disable the hover tooltip.
+     *
+     * Disabled while a taskbar drag is active, so dragging across items does
+     * not create and immediately destroy tooltips (which leaves pending
+     * allocations on destroyed actors).
+     *
+     * @param {boolean} enabled - whether hover may show the tooltip
+     */
+    setTooltipEnabled(enabled) {
+        const value = Boolean(enabled);
+        if (this._tooltipEnabled === value)
+            return;
+
+        this._tooltipEnabled = value;
+        if (!value) {
+            this._cancelTooltipTimeout();
+            this.hideTooltip();
+        }
+    }
+
+    _scheduleTooltip() {
+        this._cancelTooltipTimeout();
+        this._tooltipTimeoutId = GLib.timeout_add_once(
+            GLib.PRIORITY_DEFAULT, TOOLTIP_DELAY_MS, () => {
+                this._tooltipTimeoutId = 0;
+                if (this.hover && this._tooltipEnabled)
+                    this.showTooltip();
+            });
+    }
+
+    _cancelTooltipTimeout() {
+        if (!this._tooltipTimeoutId)
+            return;
+
+        GLib.source_remove(this._tooltipTimeoutId);
+        this._tooltipTimeoutId = 0;
     }
 
     _onClicked() {
@@ -531,9 +595,34 @@ export class WindowButton extends St.Button {
         // Window titles may contain newlines; the marquee is single-line.
         this._marquee.setText(title.replace(/[\r\n]+/g, ' '));
         this.accessible_name = title;
+        this._syncTextColor();
 
         if (this._tooltip)
             this._tooltip.text = title;
+    }
+
+    _syncTextColor() {
+        if (!this._marquee || !this._isInPanel())
+            return;
+
+        try {
+            const color = this.get_theme_node().get_color('color');
+            if (color.alpha > 0)
+                this._marquee.setTextColor(color);
+        } catch (error) {
+            // Keep the last known color.
+        }
+    }
+
+    _isInPanel() {
+        if (!Main.panel)
+            return false;
+
+        for (let actor = this; actor; actor = actor.get_parent()) {
+            if (actor === Main.panel)
+                return true;
+        }
+        return false;
     }
 
     _syncIcon() {

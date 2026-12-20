@@ -59,9 +59,6 @@ export class MarqueeLabel extends St.DrawingArea {
         this._destroyed = false;
         this._textColor = null;
 
-        this.connect('style-changed', () => {
-            this._textColor = null;
-        });
         this.connect('repaint', () => this._onRepaint());
     }
 
@@ -227,30 +224,27 @@ export class MarqueeLabel extends St.DrawingArea {
     }
 
     /**
-     * St.DrawingArea does not declare a color of its own, and an unset color
-     * resolves to fully transparent rather than inheriting. Walk the ancestry
-     * until a widget with an actual color is found, falling back to white.
+     * Set the title text color.
      *
+     * The owner supplies this while the item is inside the panel; the marquee
+     * never queries the theme itself, so reparenting a closing item out of the
+     * panel cannot produce "color not found" warnings.
+     *
+     * @param {object} color - red/green/blue/alpha in the 0-255 range
+     */
+    setTextColor(color) {
+        if (!color || color.alpha === 0)
+            return;
+
+        this._textColor = color;
+    }
+
+    /**
      * @returns {object} color with red/green/blue/alpha in the 0-255 range
      */
     _getTextColor() {
-        if (this._textColor)
-            return this._textColor;
-
-        for (let actor = this; actor; actor = actor.get_parent()) {
-            try {
-                const color = actor.get_theme_node().get_color('color');
-                if (color.alpha > 0) {
-                    this._textColor = color;
-                    return color;
-                }
-            } catch (error) {
-                // Keep walking up the ancestry.
-            }
-        }
-
-        this._textColor = {red: 255, green: 255, blue: 255, alpha: 255};
-        return this._textColor;
+        return this._textColor ??
+            {red: 255, green: 255, blue: 255, alpha: 255};
     }
 
     _draw(cr) {

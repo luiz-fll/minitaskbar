@@ -240,6 +240,7 @@ export class Taskbar extends St.BoxLayout {
             return;
 
         const button = new WindowButton(entry, this._iconSize);
+        button.setTooltipEnabled(!this._dragState);
         button.connect('context-menu-requested', () =>
             this._showContextMenu(button));
         button.connect('drag-begin', () => this._onDragBegin(button));
@@ -431,6 +432,9 @@ export class Taskbar extends St.BoxLayout {
                 .map(item => item.entryId),
         };
 
+        for (const item of this._buttonsById.values())
+            item.setTooltipEnabled(false);
+
         button.add_style_class_name('gnome-minitaskbar-dragging');
         button.cursor_type = Clutter.CursorType.GRABBING;
     }
@@ -512,6 +516,9 @@ export class Taskbar extends St.BoxLayout {
         } catch (error) {
             // The button may already be destroyed.
         }
+
+        for (const item of this._buttonsById.values())
+            item.setTooltipEnabled(true);
     }
 
     _resumeAfterDrag() {
@@ -695,7 +702,9 @@ export class Taskbar extends St.BoxLayout {
         };
 
         connect(Main.panel, 'notify::width');
+        connect(Main.panel, 'notify::allocation');
         connect(this._getLeftBox(), 'notify::width');
+        connect(this._getLeftBox(), 'notify::allocation');
         connect(Main.layoutManager, 'monitors-changed');
     }
 

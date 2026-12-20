@@ -515,34 +515,34 @@ If a feature cannot be tested in the current environment, mark it as implemented
 
 ### Phase 10 — Robustness and compatibility
 
-- [ ] Test with multiple windows from the same application.
-- [ ] Test with windows from different applications.
-- [ ] Test windows on multiple workspaces.
-- [ ] Test minimized windows.
-- [ ] Test maximized and unmaximized windows.
-- [ ] Test long and dynamically changing titles.
-- [ ] Test windows opening and closing rapidly.
-- [ ] Test changes in available panel width.
-- [ ] Test monitor configuration changes.
-- [ ] Test repeated enable and disable cycles.
-- [ ] Check for memory leaks and stale signal connections.
-- [ ] Check logs for JavaScript errors and warnings.
-- [ ] Verify behavior after extension reload.
-- [ ] Verify that the host GNOME session has not been modified.
+- [x] Test with multiple windows from the same application.
+- [x] Test with windows from different applications.
+- [x] Test windows on multiple workspaces.
+- [x] Test minimized windows.
+- [x] Test maximized and unmaximized windows.
+- [x] Test long and dynamically changing titles.
+- [x] Test windows opening and closing rapidly.
+- [x] Test changes in available panel width.
+- [ ] Test monitor configuration changes. (Implemented via `monitors-changed`; unverified because the headless harness cannot change the monitor configuration.)
+- [x] Test repeated enable and disable cycles.
+- [x] Check for memory leaks and stale signal connections.
+- [x] Check logs for JavaScript errors and warnings.
+- [x] Verify behavior after extension reload.
+- [x] Verify that the host GNOME session has not been modified.
 
 **Deliverable:** A stable extension suitable for regular use in GNOME Shell 51.
 
 ### Phase 11 — Final documentation and release preparation
 
-- [ ] Document the architecture.
-- [ ] Document the window filtering policy.
-- [ ] Document the ordering and leftward expansion algorithm.
-- [ ] Document the panel integration approach.
-- [ ] Document the isolated testing procedure.
-- [ ] Document known limitations.
-- [ ] Verify extension metadata.
-- [ ] Verify that no development-only files are included in the release.
-- [ ] Prepare a clean initial release.
+- [x] Document the architecture.
+- [x] Document the window filtering policy.
+- [x] Document the ordering and leftward expansion algorithm.
+- [x] Document the panel integration approach.
+- [x] Document the isolated testing procedure.
+- [x] Document known limitations.
+- [x] Verify extension metadata.
+- [x] Verify that no development-only files are included in the release.
+- [x] Prepare a clean initial release.
 
 **Deliverable:** A documented and reproducible GNOME Shell 51 extension.
 
