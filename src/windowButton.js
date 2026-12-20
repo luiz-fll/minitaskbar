@@ -24,7 +24,11 @@ const TOOLTIP_GAP = 6;
  */
 export class WindowButton extends St.Button {
     static {
-        GObject.registerClass(this);
+        GObject.registerClass({
+            Signals: {
+                'context-menu-requested': {},
+            },
+        }, this);
     }
 
     /**
@@ -66,6 +70,9 @@ export class WindowButton extends St.Button {
         this._syncFocused();
 
         this.connect('notify::hover', () => this._onHoverChanged());
+        this.connect('clicked', () => this._onClicked());
+        this.connect('button-press-event', (_actor, event) =>
+            this._onButtonPress(event));
     }
 
     /** @returns {import('./windowTracker.js').WindowEntry} the window entry */
@@ -171,6 +178,36 @@ export class WindowButton extends St.Button {
             this.showTooltip();
         else
             this.hideTooltip();
+    }
+
+    _onClicked() {
+        this.hideTooltip();
+
+        try {
+            const window = this._entry.window;
+            const timestamp = global.get_current_time();
+
+            if (this._entry.focused && !this._entry.minimized) {
+                window.minimize();
+            } else {
+                // Restore minimized windows, then activate. Never change the
+                // maximized/unmaximized state here.
+                if (this._entry.minimized)
+                    window.unminimize();
+                Main.activateWindow(window, timestamp);
+            }
+        } catch (error) {
+            logError(error, 'Failed to activate taskbar window');
+        }
+    }
+
+    _onButtonPress(event) {
+        if (event.get_button() !== 3)
+            return Clutter.EVENT_PROPAGATE;
+
+        this.hideTooltip();
+        this.emit('context-menu-requested');
+        return Clutter.EVENT_STOP;
     }
 
     _getPanelBackgroundColor() {

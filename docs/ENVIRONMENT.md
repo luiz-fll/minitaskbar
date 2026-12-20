@@ -104,6 +104,14 @@ marquee stop on focus loss, the below-panel full-title tooltip for focused and
 inactive windows, and teardown of marquee timers and tooltip actors on disable.
 See `docs/TASKBAR_RENDERING.md`.
 
+The Phase 6 interaction test (`tests/automation/phase6.js`) verifies left-click
+minimization of the focused window, restore and activation of minimized and
+inactive windows, preserved maximized state, context-menu labels and actions
+for minimize/restore, maximize/unmaximize, and close, the workspace submenu's
+per-workspace dot indicator, workspace movement semantics (following only a
+focused window), and menu teardown on disable. See
+`docs/TASKBAR_RENDERING.md`.
+
 ### Known limitations and noise
 
 - The wrapper uses the test tool's default 1280x720 virtual monitor unless

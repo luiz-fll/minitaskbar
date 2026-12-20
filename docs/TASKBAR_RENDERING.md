@@ -15,8 +15,9 @@ Components:
 |---|---|---|
 | `TaskbarIndicator` | `src/taskbarIndicator.js` | Panel button hosting the taskbar; owns teardown |
 | `Taskbar` | `src/taskbar.js` | Container synced to `WindowOrder` membership and order |
-| `WindowButton` | `src/windowButton.js` | One window item: icon, focus pill, title, tooltip |
+| `WindowButton` | `src/windowButton.js` | One window item: icon, focus pill, title, tooltip, click actions |
 | `MarqueeLabel` | `src/marqueeLabel.js` | Clipped, edge-faded, continuously scrolling title viewport |
+| `WindowContextMenu` | `src/windowContextMenu.js` | Right-click menu: window actions and workspace movement |
 
 Data flow is one-directional:
 
@@ -137,9 +138,45 @@ Hover is driven by `Clutter.Actor`'s `hover` property (`track_hover` is true).
 `showTooltip()`/`hideTooltip()` are public so automation can verify the actor
 independent of pointer delivery.
 
-## Application and title updates
+## Interaction
 
-- `window-changed(entry, "app")` recreates the icon actor. `Shell.App` icon
+### Left click
+
+`WindowButton` handles the `St.Button::clicked` signal (primary button only):
+
+- Focused, non-minimized window: minimize it.
+- Any other window: unminimize it if minimized, then activate it through
+  `Main.activateWindow()`, which switches to its workspace when necessary.
+
+Activation never changes the maximized/unmaximized state. A minimized window
+is always treated as restorable, even if focus bookkeeping has not caught up
+with the minimization yet.
+
+### Right click and context menu
+
+Pressing button 3 on an item emits `context-menu-requested`; `Taskbar` opens a
+`WindowContextMenu` anchored to that button. Only one context menu is kept: a
+new right-click or extension disable destroys the previous one.
+
+The menu contains:
+
+- **Minimize** or **Restore**, depending on `Meta.Window.minimized`. Restore
+  unminimizes and activates the window.
+- **Maximize** or **Unmaximize**, depending on `Meta.Window.is_maximized()`.
+- **Close**, which calls `Meta.Window.delete()`.
+- **Move to Workspace**, a submenu listing every workspace as
+  `Workspace N` with a dot ornament on the workspace currently containing the
+  window. Sticky windows have no dot because they are on all workspaces.
+
+Selecting a workspace calls `Meta.Window.change_workspace()`. If the window was
+focused, the destination workspace is also activated; otherwise the active
+workspace, focus, and activation state are left untouched.
+
+The menu is a `PopupMenu.PopupMenu` registered with `Main.panel.menuManager`, so
+the shell handles modality, outside-click dismissal, and Escape. Its actor is
+added to `Main.uiGroup` and destroyed with the taskbar.
+
+## Application and title updates- `window-changed(entry, "app")` recreates the icon actor. `Shell.App` icon
   actors remain bound to the app object they were created from, so rebinding is
   not sufficient.
 - `window-changed(entry, "title")` updates the marquee text, the accessible
@@ -149,8 +186,8 @@ independent of pointer delivery.
 
 ## Tests
 
-`tests/automation/phase4.js` and `tests/automation/phase5.js` run in the
-isolated headless shell:
+`tests/automation/phase4.js`, `tests/automation/phase5.js`, and
+`tests/automation/phase6.js` run in the isolated headless shell:
 
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
@@ -160,6 +197,9 @@ gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
     --extension dist/gnome-minitaskbar@local.shell-extension.zip \
     tests/automation/phase5.js
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase6.js
 ```
 
 Phase 4 coverage:
@@ -185,12 +225,30 @@ Phase 5 coverage:
   and inactive windows;
 - marquee timeout and tooltip teardown on disable, and restart on re-enable.
 
+Phase 6 coverage:
+
+- left-click minimizing the focused window and restoring it when minimized;
+- activating an inactive window without maximizing it;
+- maximized state preserved across click minimize/restore;
+- right-click signal opening a menu anchored to the clicked button;
+- state-dependent Minimize/Restore and Maximize/Unmaximize labels and actions;
+- Close removing the window and its taskbar item;
+- workspace submenu listing every workspace with exactly one dot on the
+  window's workspace;
+- moving an inactive window leaving the active workspace and focus unchanged;
+- moving the focused window following it to the destination workspace;
+- context menu actor destroyed on disable.
+
 ## Known limitations
 
 - Actual pointer hover cannot be synthesized in the current headless automation
   environment. Hover setup is verified structurally (`reactive`,
   `track_hover`, `panel-button` class), and the tooltip is verified through its
   public show/hide methods.
+- Actual pointer clicks and right-clicks cannot be synthesized either. The
+  `St.Button::clicked` and `context-menu-requested` signals are emitted
+  directly, exercising the same handlers that real pointer events reach; the
+  event-delivery layer itself is not automated.
 - Edge fades assume a solid panel background color sampled from the theme. A
   panel with a background image or a heavily translucent pill highlight may
   show slight mismatch at the faded edges; visual refinement is deferred.
@@ -198,5 +256,5 @@ Phase 5 coverage:
   allocation criticals from the shell during teardown. They are a teardown race
   in the shell's layout queue, produce no JavaScript errors, and do not affect
   taskbar function. This is documented rather than worked around.
-- No pointer actions, context menu, overflow menu, leftward expansion, or
-  coordinated animations are implemented yet; those are later phases.
+- No overflow menu, leftward expansion, drag-and-drop gesture, or coordinated
+  animations are implemented yet; those are later phases.

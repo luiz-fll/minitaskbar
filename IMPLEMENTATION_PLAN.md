@@ -445,18 +445,18 @@ If a feature cannot be tested in the current environment, mark it as implemented
 
 ### Phase 6 — Mouse interaction and context menu
 
-- [ ] Implement left-click minimization of the focused window.
-- [ ] Implement restoration and activation of inactive windows.
-- [ ] Preserve maximized and unmaximized states.
-- [ ] Implement right-click detection on main taskbar items.
-- [ ] Implement the window context menu.
-- [ ] Implement minimize and restore actions.
-- [ ] Implement maximize and unmaximize actions.
-- [ ] Implement close.
-- [ ] Implement the workspace submenu.
-- [ ] Display the current workspace indicator.
-- [ ] Implement workspace movement behavior.
-- [ ] Verify focus behavior after minimizing and closing windows.
+- [x] Implement left-click minimization of the focused window.
+- [x] Implement restoration and activation of inactive windows.
+- [x] Preserve maximized and unmaximized states.
+- [x] Implement right-click detection on main taskbar items.
+- [x] Implement the window context menu.
+- [x] Implement minimize and restore actions.
+- [x] Implement maximize and unmaximize actions.
+- [x] Implement close.
+- [x] Implement the workspace submenu.
+- [x] Display the current workspace indicator.
+- [x] Implement workspace movement behavior.
+- [x] Verify focus behavior after minimizing and closing windows.
 
 **Deliverable:** Complete main taskbar interaction and context menu behavior.
 

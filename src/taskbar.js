@@ -3,6 +3,7 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import {WindowButton} from './windowButton.js';
+import {WindowContextMenu} from './windowContextMenu.js';
 
 /**
  * Taskbar container rendering one WindowButton per entry in the authoritative
@@ -35,6 +36,7 @@ export class Taskbar extends St.BoxLayout {
         this._trackerSignalIds = [];
         this._orderSignalIds = [];
         this._buttonsById = new Map();
+        this._contextMenu = null;
         this._iconSize = iconSize;
         this._active = false;
         this._destroyed = false;
@@ -101,6 +103,11 @@ export class Taskbar extends St.BoxLayout {
         return this._buttonsById.get(id) ?? null;
     }
 
+    /** @returns {WindowContextMenu | null} currently open context menu */
+    get contextMenu() {
+        return this._contextMenu;
+    }
+
     destroy() {
         if (this._destroyed)
             return;
@@ -131,6 +138,8 @@ export class Taskbar extends St.BoxLayout {
         this._tracker = null;
         this._order = null;
 
+        this._destroyContextMenu();
+
         for (const button of this._buttonsById.values())
             button.destroy();
         this._buttonsById.clear();
@@ -143,6 +152,8 @@ export class Taskbar extends St.BoxLayout {
             return;
 
         const button = new WindowButton(entry, this._iconSize);
+        button.connect('context-menu-requested', () =>
+            this._showContextMenu(button));
         this._buttonsById.set(entry.id, button);
         this.add_child(button);
     }
@@ -163,9 +174,30 @@ export class Taskbar extends St.BoxLayout {
         if (!button)
             return;
 
+        if (this._contextMenu?.sourceButton === button)
+            this._destroyContextMenu();
+
         this._buttonsById.delete(entry.id);
         button.destroy();
         this._syncChildOrder();
+    }
+
+    _showContextMenu(button) {
+        if (!this.active || !button)
+            return;
+
+        this._destroyContextMenu();
+        this._contextMenu = new WindowContextMenu(button);
+        this._contextMenu.open();
+    }
+
+    _destroyContextMenu() {
+        if (!this._contextMenu)
+            return;
+
+        const menu = this._contextMenu;
+        this._contextMenu = null;
+        menu.destroy();
     }
 
     _onWindowChanged(entry, property) {

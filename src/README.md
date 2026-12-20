@@ -30,5 +30,8 @@ Phase 4 adds `taskbar.js` (`Taskbar`, the container synced to `WindowOrder`) and
 Phase 5 adds `marqueeLabel.js` (`MarqueeLabel`, the clipped, edge-faded,
 continuously scrolling title viewport) and extends `WindowButton` with the focus
 pill and hover tooltip. See `docs/TASKBAR_RENDERING.md`.
+Phase 6 adds `windowContextMenu.js` (`WindowContextMenu` and
+`WorkspaceMenuItem`) and extends `WindowButton`/`Taskbar` with click actions and
+the right-click context menu. See `docs/TASKBAR_RENDERING.md`.
 Pack the project with `--extra-source=src` so GNOME Shell can import these
 modules.

@@ -1,0 +1,382 @@
+import Gio from 'gi://Gio';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
+import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
+
+const UUID = 'gnome-minitaskbar@local';
+const ROLE = 'gnome-minitaskbar';
+const TIMEOUT_MS = 7000;
+const POLL_MS = 50;
+
+const SUPPORT_SCRIPT = Gio.File.new_for_uri(import.meta.url)
+    .get_parent()
+    .get_parent()
+    .get_child('support')
+    .get_child('test-window.js')
+    .get_path();
+
+const clients = [];
+
+export const METRICS = {};
+
+function assert(condition, message) {
+    if (!condition)
+        throw new Error(`Phase 6 assertion failed: ${message}`);
+}
+
+function spawnClient(...args) {
+    assert(Gio.File.new_for_path(SUPPORT_SCRIPT).query_exists(null),
+        `test client script is missing: ${SUPPORT_SCRIPT}`);
+
+    const launcher = new Gio.SubprocessLauncher({
+        flags: Gio.SubprocessFlags.NONE,
+    });
+    launcher.setenv('GTK_A11Y', 'none', true);
+    launcher.setenv('NO_AT_BRIDGE', '1', true);
+    launcher.setenv('GDK_BACKEND', 'wayland', true);
+
+    const proc = launcher.spawnv(['gjs', '-m', SUPPORT_SCRIPT, ...args]);
+    clients.push(proc);
+    return proc;
+}
+
+function stopClient(proc) {
+    const index = clients.indexOf(proc);
+    if (index >= 0)
+        clients.splice(index, 1);
+
+    try {
+        proc.force_exit();
+    } catch (error) {
+        // The child may already have exited.
+    }
+
+    try {
+        proc.wait(null);
+    } catch (error) {
+        // The child may already have been reaped.
+    }
+}
+
+function stopAllClients() {
+    for (const proc of [...clients])
+        stopClient(proc);
+}
+
+async function waitFor(predicate, description, timeoutMs = TIMEOUT_MS) {
+    const start = Date.now();
+    let lastError = null;
+
+    while (Date.now() - start < timeoutMs) {
+        try {
+            const result = predicate();
+            if (result) {
+                await Scripting.waitLeisure();
+                return result;
+            }
+        } catch (error) {
+            lastError = error;
+        }
+        await Scripting.sleep(POLL_MS);
+    }
+
+    const detail = lastError ? `: ${lastError.message}` : '';
+    throw new Error(
+        `Phase 6 assertion failed: timed out waiting for ${description}${detail}`);
+}
+
+function getExtension() {
+    const extension = Main.extensionManager.lookup(UUID);
+    assert(extension, `extension ${UUID} is not loaded`);
+    return extension;
+}
+
+async function waitForState(expectedState, description) {
+    await waitFor(() => getExtension().state === expectedState,
+        `${description} (extension state ${expectedState})`);
+    await Scripting.waitLeisure();
+}
+
+async function disableExtension() {
+    const extension = getExtension();
+    assert(extension.enabled,
+        'extension should be enabled before disabling it');
+
+    const current = global.settings.get_strv('enabled-extensions');
+    global.settings.set_strv(
+        'enabled-extensions', current.filter(uuid => uuid !== UUID));
+
+    await waitForState(ExtensionState.INACTIVE, 'disable extension');
+}
+
+async function enableExtension() {
+    const current = global.settings.get_strv('enabled-extensions');
+    if (!current.includes(UUID))
+        global.settings.set_strv('enabled-extensions', [...current, UUID]);
+
+    await waitForState(ExtensionState.ACTIVE, 'enable extension');
+}
+
+function getObjects() {
+    const extension = getExtension();
+    const tracker = extension.stateObj?.windowTracker ?? null;
+    const indicator = Main.panel.statusArea[ROLE] ?? null;
+    const taskbar = indicator?.taskbar ?? null;
+
+    assert(tracker, 'extension does not expose an active window tracker');
+    assert(indicator, 'taskbar indicator is not in the panel');
+    assert(taskbar, 'indicator does not expose the taskbar');
+    return {tracker, indicator, taskbar};
+}
+
+function findWindowByTitle(title) {
+    return global.display.list_all_windows()
+        .find(window => window.get_title() === title) ?? null;
+}
+
+async function waitForWindowByTitle(title) {
+    return waitFor(() => findWindowByTitle(title),
+        `Meta.Window titled "${title}"`);
+}
+
+function focusId() {
+    return global.display.focus_window?.get_id() ?? null;
+}
+
+async function runScenario() {
+    assert(Main.panel, 'GNOME Shell top panel is unavailable');
+    await Scripting.waitLeisure();
+    await waitForState(ExtensionState.ACTIVE, 'initial enable');
+
+    await disableExtension();
+
+    spawnClient('--title', 'Phase6 Alpha');
+    const alphaWindow = await waitForWindowByTitle('Phase6 Alpha');
+    spawnClient('--title', 'Phase6 Beta');
+    const betaWindow = await waitForWindowByTitle('Phase6 Beta');
+    spawnClient('--title', 'Phase6 Gamma');
+    const gammaWindow = await waitForWindowByTitle('Phase6 Gamma');
+    await Scripting.sleep(200);
+
+    await enableExtension();
+    const {tracker, taskbar} = getObjects();
+
+    const alphaEntry = tracker.getEntry(alphaWindow);
+    const betaEntry = tracker.getEntry(betaWindow);
+    const gammaEntry = tracker.getEntry(gammaWindow);
+    assert(alphaEntry && betaEntry && gammaEntry,
+        'all windows must have tracker entries');
+
+    await waitFor(() => taskbar.getButtonById(alphaEntry.id) &&
+        taskbar.getButtonById(betaEntry.id) &&
+        taskbar.getButtonById(gammaEntry.id),
+    'taskbar buttons created');
+
+    const alphaButton = taskbar.getButtonById(alphaEntry.id);
+    const betaButton = taskbar.getButtonById(betaEntry.id);
+    const gammaButton = taskbar.getButtonById(gammaEntry.id);
+
+    // ---------------------------------------------------------------------
+    // Left click: focused minimizes, inactive restores and activates
+    // ---------------------------------------------------------------------
+    alphaWindow.activate(global.get_current_time());
+    await waitFor(() => alphaEntry.focused, 'Alpha focused');
+
+    alphaButton.emit('clicked', 1);
+    await waitFor(() => alphaWindow.minimized && alphaEntry.minimized,
+        'focused window minimized by click');
+
+    alphaButton.emit('clicked', 1);
+    await waitFor(() => !alphaWindow.minimized && alphaEntry.focused,
+        'minimized window restored and activated by click');
+
+    // Maximized state must survive minimize/restore through clicks.
+    alphaWindow.maximize();
+    await waitFor(() => alphaEntry.maximized, 'Alpha maximized');
+    alphaWindow.activate(global.get_current_time());
+    await waitFor(() => alphaEntry.focused, 'Alpha focused before click');
+    alphaButton.emit('clicked', 1);
+    await waitFor(() => alphaEntry.minimized, 'maximized window minimized');
+    alphaButton.emit('clicked', 1);
+    await waitFor(() => !alphaEntry.minimized && alphaEntry.focused,
+        'maximized window restored');
+    assert(alphaWindow.is_maximized(),
+        'clicking must preserve the maximized state');
+    alphaWindow.unmaximize();
+    await waitFor(() => !alphaEntry.maximized, 'Alpha unmaximized');
+
+    // Clicking an inactive window activates it without maximizing it.
+    assert(!betaWindow.is_maximized(),
+        'Beta should start unmaximized');
+    betaButton.emit('clicked', 1);
+    await waitFor(() => betaEntry.focused &&
+        focusId() === betaEntry.id,
+    'inactive window activated by click');
+    assert(!betaWindow.minimized,
+        'activating an unminimized window must not minimize it');
+    assert(!betaWindow.is_maximized(),
+        'clicking must not maximize an unmaximized window');
+
+    // ---------------------------------------------------------------------
+    // Context menu: state-dependent labels and actions
+    // ---------------------------------------------------------------------
+    betaButton.emit('context-menu-requested');
+    await Scripting.waitLeisure();
+    let contextMenu = taskbar.contextMenu;
+    assert(contextMenu, 'right-click signal must open a context menu');
+    assert(contextMenu.menu.isOpen, 'context menu must be open');
+    assert(contextMenu.sourceButton === betaButton,
+        'context menu must be anchored to the clicked button');
+    assert(contextMenu.minimizeItem.label.text === 'Minimize',
+        'unminimized window menu must offer Minimize');
+    assert(contextMenu.maximizeItem.label.text === 'Maximize',
+        'unmaximized window menu must offer Maximize');
+    assert(contextMenu.closeItem.label.text === 'Close',
+        'context menu must offer Close');
+    assert(contextMenu.workspaceSubmenu,
+        'context menu must offer a workspace submenu');
+
+    contextMenu.minimizeItem.activate(null);
+    await waitFor(() => betaWindow.minimized && betaEntry.minimized,
+        'context menu minimizes the window');
+
+    betaButton.emit('context-menu-requested');
+    await Scripting.waitLeisure();
+    contextMenu = taskbar.contextMenu;
+    assert(contextMenu.minimizeItem.label.text === 'Restore',
+        'minimized window menu must offer Restore');
+    contextMenu.minimizeItem.activate(null);
+    await waitFor(() => !betaWindow.minimized && betaEntry.focused,
+        'context menu restores and activates the window');
+
+    betaButton.emit('context-menu-requested');
+    await Scripting.waitLeisure();
+    contextMenu = taskbar.contextMenu;
+    contextMenu.maximizeItem.activate(null);
+    await waitFor(() => betaWindow.is_maximized() && betaEntry.maximized,
+        'context menu maximizes the window');
+
+    betaButton.emit('context-menu-requested');
+    await Scripting.waitLeisure();
+    contextMenu = taskbar.contextMenu;
+    assert(contextMenu.maximizeItem.label.text === 'Unmaximize',
+        'maximized window menu must offer Unmaximize');
+    contextMenu.maximizeItem.activate(null);
+    await waitFor(() => !betaWindow.is_maximized() && !betaEntry.maximized,
+        'context menu unmaximizes the window');
+
+    // ---------------------------------------------------------------------
+    // Workspace submenu: indicator and movement semantics
+    // ---------------------------------------------------------------------
+    alphaWindow.activate(global.get_current_time());
+    await waitFor(() => alphaEntry.focused, 'Alpha focused before move test');
+
+    const betaWorkspace = betaWindow.get_workspace();
+    betaButton.emit('context-menu-requested');
+    await Scripting.waitLeisure();
+    contextMenu = taskbar.contextMenu;
+
+    let workspaceItems = contextMenu.workspaceItems;
+    assert(workspaceItems.length ===
+        global.workspace_manager.get_n_workspaces(),
+    'workspace submenu must list every workspace');
+    assert(workspaceItems.every(item => item.label.text.length > 0),
+        'every workspace item must have a label');
+    const currentItems = workspaceItems.filter(item => item.current);
+    assert(currentItems.length === 1 &&
+        currentItems[0].workspace === betaWorkspace,
+    'exactly the window workspace must carry the dot indicator');
+
+    const activeBeforeMove =
+        global.workspace_manager.get_active_workspace();
+    const otherWorkspace = workspaceItems
+        .find(item => !item.current).workspace;
+    assert(otherWorkspace && otherWorkspace !== betaWorkspace,
+        'test requires a second workspace');
+
+    workspaceItems.find(item => item.workspace === otherWorkspace)
+        .activate(null);
+    await waitFor(() => betaWindow.get_workspace() === otherWorkspace,
+        'inactive window moved to the selected workspace');
+    assert(global.workspace_manager.get_active_workspace() ===
+        activeBeforeMove,
+    'moving an inactive window must not change the active workspace');
+    assert(focusId() === alphaEntry.id,
+        'moving an inactive window must not change focus');
+
+    // Moving the focused window must follow it to the destination.
+    await waitFor(() => !taskbar.contextMenu?.menu?.isOpen,
+        'context menu closed before focusing Beta');
+    await Scripting.sleep(300);
+    Main.activateWindow(betaWindow);
+    await waitFor(() => betaEntry.focused, 'Beta focused before move');
+    const betaCurrentWorkspace = betaWindow.get_workspace();
+    const activeBeforeFocusedMove =
+        global.workspace_manager.get_active_workspace();
+    assert(betaCurrentWorkspace === activeBeforeFocusedMove,
+        'activating a window must activate its workspace');
+
+    betaButton.emit('context-menu-requested');
+    await Scripting.waitLeisure();
+    contextMenu = taskbar.contextMenu;
+    const destination = contextMenu.workspaceItems
+        .find(item => item.workspace !== betaCurrentWorkspace).workspace;
+    assert(destination, 'test requires a destination workspace');
+    contextMenu.workspaceItems
+        .find(item => item.workspace === destination).activate(null);
+
+    await waitFor(() => betaWindow.get_workspace() === destination,
+        'focused window moved to destination');
+    await waitFor(() =>
+        global.workspace_manager.get_active_workspace() === destination,
+    'active workspace follows the focused moved window');
+    assert(focusId() === betaEntry.id,
+        'moving a focused window must keep it focused');
+
+    // ---------------------------------------------------------------------
+    // Close action
+    // ---------------------------------------------------------------------
+    gammaButton.emit('context-menu-requested');
+    await Scripting.waitLeisure();
+    contextMenu = taskbar.contextMenu;
+    contextMenu.closeItem.activate(null);
+    await waitFor(() => findWindowByTitle('Phase6 Gamma') === null,
+        'window closed from the context menu');
+    await waitFor(() => taskbar.getButtonById(gammaEntry.id) === null,
+        'closed window button removed');
+
+    // ---------------------------------------------------------------------
+    // Teardown with an open menu
+    // ---------------------------------------------------------------------
+    betaButton.emit('context-menu-requested');
+    await Scripting.waitLeisure();
+    const menuToDestroy = taskbar.contextMenu;
+    assert(menuToDestroy, 'context menu must exist before disable');
+    let menuActorDestroyed = false;
+    menuToDestroy.menu.actor.connect('destroy', () => {
+        menuActorDestroyed = true;
+    });
+
+    await disableExtension();
+    assert(menuActorDestroyed,
+        'context menu actor must be destroyed on disable');
+    assert(!(ROLE in Main.panel.statusArea),
+        'indicator must be removed from the panel');
+
+    await Scripting.sleep(200);
+}
+
+export async function run() {
+    try {
+        await runScenario();
+    } finally {
+        stopAllClients();
+        await Scripting.sleep(150);
+        await Scripting.waitLeisure();
+    }
+}
+
+export function finish() {
+    stopAllClients();
+}
