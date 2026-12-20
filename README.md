@@ -11,18 +11,25 @@ See `SPECIFICATION.md` for the functional specification and
 
 ## Status
 
-Phase 1 (minimal extension skeleton) is complete. The extension can be enabled
-and disabled safely and adds a minimal panel placeholder immediately after the
-workspace indicator. Window tracking and taskbar rendering begin in Phase 2.
+Phase 2 (window discovery and tracking) is complete. The extension now
+discovers and tracks all eligible windows across workspaces, including
+pre-existing and newly opened windows, with application/icon association,
+title, focus, workspace, minimization, and maximization state. The panel
+placeholder remains empty; taskbar rendering and ordering begin in later
+phases.
+
+See `docs/WINDOW_TRACKING.md` for the window filtering policy, tracker API,
+events, and limitations.
 
 ## Project structure
 
 ```
 .
-├── docs/                  Development and environment documentation
+├── docs/                  Development, environment, and tracking documentation
 ├── scripts/               Isolated test helpers
-├── src/                   Extension source modules (added in later phases)
+├── src/                   Extension source modules
 ├── tests/automation/      GNOME Shell automation test scripts
+├── tests/support/         Isolated test client helpers
 ├── IMPLEMENTATION_PLAN.md
 ├── SPECIFICATION.md
 └── README.md
@@ -53,13 +60,16 @@ Run the headless, fully isolated environment smoke test:
 The wrapper starts a headless GNOME Shell inside a private D-Bus session with a
 temporary `HOME` and private `XDG_RUNTIME_DIR`, then cleans up on exit.
 
-Pack the extension and run the Phase 1 lifecycle test:
+Pack the extension and run the Phase 1 lifecycle and Phase 2 tracking tests:
 
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
     --extension dist/gnome-minitaskbar@local.shell-extension.zip \
     tests/automation/phase1.js
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase2.js
 ```
 
 Additional automation scripts can be loaded the same way:

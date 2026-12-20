@@ -70,6 +70,16 @@ placeholder's position in the left panel section, disables and re-enables the
 extension several times, verifies that the indicator actor and menu entry are
 destroyed on disable, and checks that the panel height is unchanged.
 
+The Phase 2 tracking test (`tests/automation/phase2.js`) uses
+`tests/support/test-window.js`, a small GJS/GTK4 Wayland client spawned inside
+the isolated headless session, to create real windows, change titles, create a
+transient dialog, and close windows. It verifies existing/new window discovery,
+destruction, titles, applications/icons, focus, workspace and all-workspaces
+tracking, eligibility filtering, dynamic skip-taskbar/window-type transitions,
+deduplication, and teardown across disable/re-enable cycles. The test clients
+connect only to the headless shell's private Wayland display and are terminated
+before the test exits. See `docs/WINDOW_TRACKING.md` for the policy and API.
+
 ### Known limitations and noise
 
 - The wrapper uses the test tool's default 1280x720 virtual monitor unless
@@ -82,8 +92,12 @@ destroyed on disable, and checks that the panel height is unchanged.
   (portals, IBus, accessibility bus, and missing host background images). These
   do not prevent startup or clean exit; treat only extension/shell errors as
   failures.
-- The Phase 1 placeholder has no visible content yet; taskbar items and
+- The taskbar placeholder has no visible content yet; taskbar items and
   interactive visual checks are added in later phases.
+- Wayland test windows are spawned with `GDK_BACKEND=wayland` and
+  `GTK_A11Y=none` inside the headless session. They are ordinary managed
+  windows in that isolated compositor and are killed by the test's cleanup
+  handlers.
 
 ## Verified isolated environment: interactive GNOME Shell devkit
 

@@ -16,5 +16,9 @@ boundaries from `IMPLEMENTATION_PLAN.md` are:
 
 Phase 1 provides the entry point (`extension.js`), `metadata.json`, and
 `taskbarIndicator.js` (the minimal panel placeholder in the left panel section).
+Phase 2 adds `windowTracker.js` (`WindowTracker` and `WindowEntry`), which
+discovers eligible windows and tracks lifecycle, focus, title, workspace,
+window-state, and application-association changes. See
+`docs/WINDOW_TRACKING.md`.
 Pack the project with `--extra-source=src` so GNOME Shell can import these
 modules.

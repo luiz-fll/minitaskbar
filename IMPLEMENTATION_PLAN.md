@@ -386,17 +386,17 @@ If a feature cannot be tested in the current environment, mark it as implemented
 
 ### Phase 2 — Window discovery and tracking
 
-- [ ] Investigate the GNOME Shell 51 window enumeration APIs.
-- [ ] Implement discovery of existing eligible windows.
-- [ ] Implement tracking of newly created windows.
-- [ ] Implement tracking of destroyed windows.
-- [ ] Implement application association and icon retrieval.
-- [ ] Implement title tracking.
-- [ ] Implement focused-window tracking.
-- [ ] Implement workspace tracking.
-- [ ] Implement taskbar eligibility filtering.
-- [ ] Prevent duplicate window entries.
-- [ ] Verify that windows on all workspaces are discovered.
+- [x] Investigate the GNOME Shell 51 window enumeration APIs.
+- [x] Implement discovery of existing eligible windows.
+- [x] Implement tracking of newly created windows.
+- [x] Implement tracking of destroyed windows.
+- [x] Implement application association and icon retrieval.
+- [x] Implement title tracking.
+- [x] Implement focused-window tracking.
+- [x] Implement workspace tracking.
+- [x] Implement taskbar eligibility filtering.
+- [x] Prevent duplicate window entries.
+- [x] Verify that windows on all workspaces are discovered.
 
 **Deliverable:** A reliable model of all eligible windows, independent of visual presentation.
 
