@@ -164,8 +164,8 @@ function assertRendered(taskbar, order, label) {
         assert(taskbar.getButtonById(entry.id) === button,
             `${label}: id lookup does not return the button at ${index}`);
         assert(button.iconActor !== null &&
-            button.iconActor.get_parent() === button,
-            `${label}: button ${entry.id} has no parented icon actor`);
+            button.contains(button.iconActor),
+            `${label}: button ${entry.id} has no icon actor inside it`);
     }
 
     const ids = buttons.map(button => button.entryId);

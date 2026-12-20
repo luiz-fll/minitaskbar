@@ -1,9 +1,10 @@
 /*
  * Compact horizontal padding for individual taskbar items. The outer panel
  * button already provides panel-level padding; each item only needs enough
- * room for its hover/checked highlight around the icon.
+ * room for its hover/checked highlight around the icon and title.
  */
 #panel .gnome-minitaskbar-item {
+  padding: 0 5px;
   -natural-hpadding: 5px;
   -minimum-hpadding: 5px;
 }
@@ -14,10 +15,23 @@
 }
 
 /*
- * Icons are created with an explicit pixel size derived from the panel font,
- * so no icon-size rule is needed here. The style class is kept as the stable
- * hook for later focus-pill and tooltip styling.
+ * Single-line title inside the fixed-width pill viewport. The viewport clips
+ * its children and the marquee translates two copies of this label.
  */
-.gnome-minitaskbar-icon {
-  margin: 0;
+.gnome-minitaskbar-title {
+  font-weight: normal;
+}
+
+/* Gradient overlays at both viewport edges; colors are set at runtime. */
+.gnome-minitaskbar-title-fade {
+  width: 10px;
+}
+
+/* Full-title tooltip shown below the panel on hover. */
+.gnome-minitaskbar-tooltip {
+  background-color: #ffffff;
+  color: #000000;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-weight: normal;
 }

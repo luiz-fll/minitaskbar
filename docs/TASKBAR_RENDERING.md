@@ -4,10 +4,10 @@ Last verified against GNOME Shell 51.2 on 2026-12-20.
 
 ## Purpose
 
-Phase 4 renders the authoritative `WindowOrder` as a row of icon buttons in
-the GNOME top panel. The taskbar is hosted by `TaskbarIndicator`
-(`src/taskbarIndicator.js`), which remains the panel integration point in the
-left section immediately after the workspace indicator.
+The taskbar renders the authoritative `WindowOrder` as a row of window items in
+the GNOME top panel. `TaskbarIndicator` (`src/taskbarIndicator.js`) is the panel
+integration point in the left section immediately after the workspace
+indicator.
 
 Components:
 
@@ -15,12 +15,13 @@ Components:
 |---|---|---|
 | `TaskbarIndicator` | `src/taskbarIndicator.js` | Panel button hosting the taskbar; owns teardown |
 | `Taskbar` | `src/taskbar.js` | Container synced to `WindowOrder` membership and order |
-| `WindowButton` | `src/windowButton.js` | One window's icon button, focus state, hover target |
+| `WindowButton` | `src/windowButton.js` | One window item: icon, focus pill, title, tooltip |
+| `MarqueeLabel` | `src/marqueeLabel.js` | Clipped, edge-faded, continuously scrolling title viewport |
 
 Data flow is one-directional:
 
 ```
-WindowTracker ──membership──▶ WindowOrder ──order──▶ Taskbar ──▶ WindowButton
+WindowTracker ──membership──▶ WindowOrder ──order──▶ Taskbar ──▶ WindowButton ──▶ MarqueeLabel
        └─────────────── property changes ──────────────────────────┘
 ```
 
@@ -40,12 +41,14 @@ order on disable:
 
 1. `WindowTracker`
 2. `WindowOrder`
-3. `TaskbarIndicator` (which owns `Taskbar` and all `WindowButton`s)
+3. `TaskbarIndicator` (which owns `Taskbar`, all `WindowButton`s, and their
+   `MarqueeLabel`s)
 
 `Taskbar.destroy()` disconnects tracker/order handlers, destroys every button,
-and destroys the container. `WindowButton` actors are destroyed when their
-window leaves the order or when the extension is disabled. No actors, signal
-handlers, or timers survive disable.
+and destroys the container. `WindowButton.destroy()` stops and destroys its
+marquee and tooltip. `MarqueeLabel.destroy()` cancels its scrolling timeout
+before destroying the actor subtree. No actors, signal handlers, marquee
+timers, or tooltip actors survive disable.
 
 ## Ordering synchronization
 
@@ -61,9 +64,9 @@ handlers, or timers survive disable.
 ## Icon sizing and styling
 
 The panel theme sizes status icons at `1.091em` relative to the panel font
-(`#panel .panel-button .system-status-icon` in the shell theme). `TaskbarIndicator`
-derives the icon size from the Activities button's theme font size at
-construction:
+(`#panel .panel-button .system-status-icon` in the shell theme).
+`TaskbarIndicator` derives the icon size from the Activities button's theme
+font size at construction:
 
 ```
 iconSize = round(panelFontSize * 1.091)
@@ -74,36 +77,92 @@ with a fallback of 16 logical pixels. The same size is passed to
 fallback `St.Icon`s. St handles the device scale factor; the value is logical
 pixels.
 
-Each item uses the theme's `panel-button` style class so hover (`:hover`) and
+Items use the theme's `panel-button` style class so hover (`:hover`) and
 focused (`:checked`) appearances are the native GNOME panel highlight rather
 than an extension-defined imitation. `stylesheet.css` only overrides horizontal
-padding to keep items compact and adds a small inter-item spacing.
+padding to keep items compact, adds inter-item spacing, styles the title and
+tooltip, and provides the fade overlay hook.
 
-Focused state is driven exclusively by `WindowEntry.focused`, which follows
-`Meta.Display.focus_window`. Workspace, minimized, and maximized changes do not
-alter the Phase 4 icon-only presentation.
+## Focus pill and title
+
+The focused window's item becomes a pill: the application icon followed by the
+title viewport. Inactive items show only the icon.
+
+- Pill width and height are fixed by composition, not by title length: the
+  title viewport is a fixed `4 * iconSize` wide (`64px` at the standard panel
+  icon size) and `iconSize + 2` high. The focused style class is
+  `gnome-minitaskbar-pill`, alongside the theme's `:checked` highlight.
+- The pill currently expands to the right of its icon. Choosing leftward
+  expansion and the panel-space calculation is Phase 8.
+- Expansion/retraction is currently instantaneous. Coordinated pill animation
+  is Phase 9.
+- The title viewport uses `clip_to_allocation`, so text can never escape it.
+- The title is single-line: newlines in a window title are replaced by spaces.
+
+### Marquee scrolling
+
+`MarqueeLabel` lays out two copies of the title in a box with a blank gap of
+`1.5 * iconSize` between them. While the window is focused and the text is
+wider than the viewport, a 16 ms `GLib` timeout advances the box translation
+from `0` to `-(textWidth + gap)` and wraps. At the wrap point the second copy is
+exactly where the first started, so scrolling is continuous with no initial or
+final pause.
+
+- Scroll speed is 30 logical pixels per second.
+- Short titles do not move and show no edge fades.
+- Losing focus removes the timeout and resets the offset to zero.
+- A title change restarts measurement and scrolling with the new text.
+- The timeout is removed in `destroy()`.
+
+### Edge fading
+
+Two gradient overlays, 10 px wide, sit at the left and right edges of the
+viewport above the text. Their colors are generated at runtime from the panel's
+theme background color, fading from that color to transparent. They are shown
+only while the marquee is scrolling, so short titles remain fully legible.
+
+## Tooltip
+
+Hovering an item shows a tooltip below the panel:
+
+- white background and black text (`gnome-minitaskbar-tooltip` style class);
+- the complete window title;
+- horizontally centered on the item and clamped to the monitor, vertically
+  placed just below the panel;
+- non-reactive and non-focusable, so it cannot intercept pointer events;
+- shown for both focused and inactive windows;
+- hidden and destroyed when hover ends.
+
+Hover is driven by `Clutter.Actor`'s `hover` property (`track_hover` is true).
+`showTooltip()`/`hideTooltip()` are public so automation can verify the actor
+independent of pointer delivery.
 
 ## Application and title updates
 
 - `window-changed(entry, "app")` recreates the icon actor. `Shell.App` icon
   actors remain bound to the app object they were created from, so rebinding is
   not sufficient.
-- `window-changed(entry, "title")` updates the button's accessible name.
+- `window-changed(entry, "title")` updates the marquee text, the accessible
+  name, and the tooltip text if one exists.
 - The tracker coalesces `tracked-windows-changed` refreshes; the taskbar only
   reacts to the resulting app events.
 
 ## Tests
 
-`tests/automation/phase4.js` runs in the isolated headless shell:
+`tests/automation/phase4.js` and `tests/automation/phase5.js` run in the
+isolated headless shell:
 
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
     --extension dist/gnome-minitaskbar@local.shell-extension.zip \
     tests/automation/phase4.js
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase5.js
 ```
 
-Coverage includes:
+Phase 4 coverage:
 
 - one rendered button per eligible window, in stable-sequence order;
 - actor order matching `WindowOrder` after append, close, drag reorder,
@@ -115,10 +174,29 @@ Coverage includes:
 - extension stylesheet loading (compact item padding);
 - complete actor teardown on disable and correct re-render on re-enable.
 
+Phase 5 coverage:
+
+- focused pill with icon and title; only the focused item exposes its title;
+- fixed viewport and pill width/height across short, long, and changed titles;
+- marquee offset advancing over time with period equal to text width plus gap;
+- edge fades present only for scrolling titles;
+- marquee stopping and resetting when focus moves away;
+- tooltip content, style, non-reactive placement below the panel, for focused
+  and inactive windows;
+- marquee timeout and tooltip teardown on disable, and restart on re-enable.
+
 ## Known limitations
 
-- Hover feedback is provided by the native panel theme; actual pointer hover
-  cannot be simulated in the current headless automation environment, so it is
-  verified structurally (`reactive`, `track_hover`, `panel-button` class).
-- No pointer actions, tooltip, focus pill, title marquee, overflow, or
-  animations are implemented yet; those are later phases.
+- Actual pointer hover cannot be synthesized in the current headless automation
+  environment. Hover setup is verified structurally (`reactive`,
+  `track_hover`, `panel-button` class), and the tooltip is verified through its
+  public show/hide methods.
+- Edge fades assume a solid panel background color sampled from the theme. A
+  panel with a background image or a heavily translucent pill highlight may
+  show slight mismatch at the faded edges; visual refinement is deferred.
+- Destroying animated taskbar actors can produce non-fatal `St`/`Clutter`
+  allocation criticals from the shell during teardown. They are a teardown race
+  in the shell's layout queue, produce no JavaScript errors, and do not affect
+  taskbar function. This is documented rather than worked around.
+- No pointer actions, context menu, overflow menu, leftward expansion, or
+  coordinated animations are implemented yet; those are later phases.

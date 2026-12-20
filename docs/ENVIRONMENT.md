@@ -97,6 +97,13 @@ down on disable. Pointer hover cannot be exercised headlessly; the test verifies
 the native `panel-button` hover setup structurally. See
 `docs/TASKBAR_RENDERING.md`.
 
+The Phase 5 pill/title test (`tests/automation/phase5.js`) verifies the focused
+pill, fixed viewport and pill dimensions across short, long, and changing titles,
+continuous marquee offset advancement with a repetition gap, edge fades,
+marquee stop on focus loss, the below-panel full-title tooltip for focused and
+inactive windows, and teardown of marquee timers and tooltip actors on disable.
+See `docs/TASKBAR_RENDERING.md`.
+
 ### Known limitations and noise
 
 - The wrapper uses the test tool's default 1280x720 virtual monitor unless

@@ -1,12 +1,26 @@
+import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import {MarqueeLabel} from './marqueeLabel.js';
+
+// Title viewport expressed in icon widths. The pill's total width therefore
+// stays fixed and independent of the title length.
+const TITLE_WIDTH_IN_ICONS = 4;
+const MARQUEE_GAP_IN_ICONS = 1.5;
+const MARQUEE_SPEED_PX_PER_SECOND = 30;
+const FADE_WIDTH = 10;
+const TOOLTIP_GAP = 6;
 
 /**
  * One taskbar item representing a single eligible window.
  *
- * Phase 4 renders the application icon plus the focused/inactive state. The
- * focus pill, title marquee, tooltip, and pointer actions are added in later
- * phases.
+ * The focused item becomes a pill containing the application icon and a
+ * fixed-width title viewport; inactive items show only the icon. The title
+ * scrolls continuously while focused and long, and a full-title tooltip is
+ * shown below the panel on hover.
  */
 export class WindowButton extends St.Button {
     static {
@@ -30,9 +44,28 @@ export class WindowButton extends St.Button {
         this._entry = entry;
         this._iconSize = iconSize;
         this._iconActor = null;
+        this._tooltip = null;
 
-        this._syncFocused();
+        this._contentBox = new St.BoxLayout({
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this.add_child(this._contentBox);
+
+        this._marquee = new MarqueeLabel({
+            width: Math.round(iconSize * TITLE_WIDTH_IN_ICONS),
+            height: iconSize + 2,
+            gap: Math.round(iconSize * MARQUEE_GAP_IN_ICONS),
+            speed: MARQUEE_SPEED_PX_PER_SECOND,
+            fadeWidth: FADE_WIDTH,
+        });
+        this._marquee.setFadeColor(this._getPanelBackgroundColor());
+        this._contentBox.add_child(this._marquee);
+
         this._syncIcon();
+        this._syncTitle();
+        this._syncFocused();
+
+        this.connect('notify::hover', () => this._onHoverChanged());
     }
 
     /** @returns {import('./windowTracker.js').WindowEntry} the window entry */
@@ -55,6 +88,16 @@ export class WindowButton extends St.Button {
         return this._iconActor;
     }
 
+    /** @returns {MarqueeLabel} title viewport */
+    get marquee() {
+        return this._marquee;
+    }
+
+    /** @returns {St.Label | null} visible tooltip actor */
+    get tooltipActor() {
+        return this._tooltip;
+    }
+
     /**
      * Apply a tracker property change for this window.
      *
@@ -72,20 +115,127 @@ export class WindowButton extends St.Button {
             this._syncFocused();
             break;
         case 'title':
-            this.accessible_name = this._entry.title;
+            this._syncTitle();
             break;
         default:
             // Workspace, minimization, and maximization do not change the
-            // Phase 4 icon-only presentation.
+            // Phase 5 icon/title presentation.
             break;
         }
     }
 
-    _syncFocused() {
-        if (this._entry.focused)
-            this.add_style_pseudo_class('checked');
+    /** Show the full-title tooltip below the panel. */
+    showTooltip() {
+        const title = this._entry.title;
+        if (title === '')
+            return;
+
+        // Create a fresh actor for every appearance and position it before
+        // its first allocation. Repositioning an already allocated actor
+        // queues a relayout that may still be pending when it is hidden.
+        this.hideTooltip();
+        this._tooltip = new St.Label({
+            style_class: 'gnome-minitaskbar-tooltip',
+            reactive: false,
+            can_focus: false,
+            text: title,
+        });
+        Main.uiGroup.add_child(this._tooltip);
+        this._positionTooltip();
+        this._tooltip.show();
+    }
+
+    /** Hide and destroy the tooltip. */
+    hideTooltip() {
+        if (!this._tooltip)
+            return;
+
+        this._tooltip.destroy();
+        this._tooltip = null;
+    }
+
+    destroy() {
+        if (this._tooltip) {
+            this._tooltip.destroy();
+            this._tooltip = null;
+        }
+        if (this._marquee) {
+            this._marquee.destroy();
+            this._marquee = null;
+        }
+        super.destroy();
+    }
+
+    _onHoverChanged() {
+        if (this.hover)
+            this.showTooltip();
         else
+            this.hideTooltip();
+    }
+
+    _getPanelBackgroundColor() {
+        try {
+            const color = Main.panel.get_theme_node().get_background_color();
+            return {
+                red: color.red,
+                green: color.green,
+                blue: color.blue,
+            };
+        } catch (error) {
+            return {red: 0, green: 0, blue: 0};
+        }
+    }
+
+    _positionTooltip() {
+        if (!this._tooltip)
+            return;
+
+        const [buttonX] = this.get_transformed_position();
+        const [buttonWidth] = this.get_transformed_size();
+        const [tooltipWidth] = this._tooltip.get_preferred_width(-1);
+
+        let x = buttonX + (buttonWidth - tooltipWidth) / 2;
+        let y = 0;
+        const monitor = Main.layoutManager.primaryMonitor;
+        try {
+            const [, panelY] = Main.panel.get_transformed_position();
+            const [, panelHeight] = Main.panel.get_transformed_size();
+            y = panelY + panelHeight + TOOLTIP_GAP;
+        } catch (error) {
+            y = TOOLTIP_GAP;
+        }
+
+        if (monitor) {
+            x = Math.max(monitor.x + 4,
+                Math.min(x, monitor.x + monitor.width - tooltipWidth - 4));
+        }
+
+        this._tooltip.set_position(Math.round(x), Math.round(y));
+    }
+
+    _syncFocused() {
+        const focused = this._entry.focused;
+
+        if (focused) {
+            this.add_style_pseudo_class('checked');
+            this.add_style_class_name('gnome-minitaskbar-pill');
+        } else {
             this.remove_style_pseudo_class('checked');
+            this.remove_style_class_name('gnome-minitaskbar-pill');
+        }
+
+        this._marquee.visible = focused;
+        this._marquee.setScrollingEnabled(focused);
+    }
+
+    _syncTitle() {
+        const title = this._entry.title;
+        // Window titles may contain newlines; the marquee is single-line.
+        this._marquee.setText(title.replace(/[\r\n]+/g, ' '));
+        this.accessible_name = title;
+
+        if (this._tooltip)
+            this._tooltip.text = title;
     }
 
     _syncIcon() {
@@ -107,7 +257,7 @@ export class WindowButton extends St.Button {
 
         actor.add_style_class_name('gnome-minitaskbar-icon');
         this._iconActor = actor;
-        this.set_child(actor);
+        this._contentBox.insert_child_at_index(actor, 0);
 
         if (previous)
             previous.destroy();

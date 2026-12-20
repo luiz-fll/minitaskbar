@@ -430,16 +430,16 @@ If a feature cannot be tested in the current environment, mark it as implemented
 
 ### Phase 5 — Focus pill and title
 
-- [ ] Implement the focus pill.
-- [ ] Display the focused window's icon and title.
-- [ ] Define initial fixed pill dimensions.
-- [ ] Implement the title viewport.
-- [ ] Implement continuous horizontal marquee scrolling.
-- [ ] Add a blank gap between repeated title segments.
-- [ ] Implement edge fading.
-- [ ] Stop marquee scrolling when the window loses focus.
-- [ ] Implement the title tooltip below the panel.
-- [ ] Verify behavior with short, long, and changing window titles.
+- [x] Implement the focus pill.
+- [x] Display the focused window's icon and title.
+- [x] Define initial fixed pill dimensions.
+- [x] Implement the title viewport.
+- [x] Implement continuous horizontal marquee scrolling.
+- [x] Add a blank gap between repeated title segments.
+- [x] Implement edge fading.
+- [x] Stop marquee scrolling when the window loses focus.
+- [x] Implement the title tooltip below the panel.
+- [x] Verify behavior with short, long, and changing window titles.
 
 **Deliverable:** A focused window representation with the specified title and marquee behavior.
 
