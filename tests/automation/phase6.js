@@ -1,10 +1,13 @@
 import Gio from 'gi://Gio';
 
+import {domain} from 'gettext';
+
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 
 const UUID = 'gnome-minitaskbar@local';
+const MutterTranslations = domain('mutter');
 const ROLE = 'gnome-minitaskbar';
 const TIMEOUT_MS = 7000;
 const POLL_MS = 50;
@@ -248,12 +251,15 @@ async function runScenario() {
     assert(contextMenu.menu.isOpen, 'context menu must be open');
     assert(contextMenu.sourceButton === betaButton,
         'context menu must be anchored to the clicked button');
-    assert(contextMenu.minimizeItem.label.text === 'Minimize',
-        'unminimized window menu must offer Minimize');
-    assert(contextMenu.maximizeItem.label.text === 'Maximize',
-        'unmaximized window menu must offer Maximize');
-    assert(contextMenu.closeItem.label.text === 'Close',
-        'context menu must offer Close');
+    assert(contextMenu.minimizeItem.label.text ===
+        MutterTranslations.gettext('Hide window'),
+    'unminimized window menu must offer Mutter\'s minimize label');
+    assert(contextMenu.maximizeItem.label.text ===
+        MutterTranslations.gettext('Maximize window'),
+    'unmaximized window menu must offer Mutter\'s maximize label');
+    assert(contextMenu.closeItem.label.text ===
+        MutterTranslations.gettext('Close window'),
+    'context menu must offer Mutter\'s close label');
     assert(contextMenu.workspaceSubmenu,
         'context menu must offer a workspace submenu');
 
@@ -264,8 +270,9 @@ async function runScenario() {
     betaButton.emit('context-menu-requested');
     await Scripting.waitLeisure();
     contextMenu = taskbar.contextMenu;
-    assert(contextMenu.minimizeItem.label.text === 'Restore',
-        'minimized window menu must offer Restore');
+    assert(contextMenu.minimizeItem.label.text ===
+        MutterTranslations.gettext('Restore window'),
+    'minimized window menu must offer Mutter\'s restore label');
     contextMenu.minimizeItem.activate(null);
     await waitFor(() => !betaWindow.minimized && betaEntry.focused,
         'context menu restores and activates the window');
@@ -280,8 +287,9 @@ async function runScenario() {
     betaButton.emit('context-menu-requested');
     await Scripting.waitLeisure();
     contextMenu = taskbar.contextMenu;
-    assert(contextMenu.maximizeItem.label.text === 'Unmaximize',
-        'maximized window menu must offer Unmaximize');
+    assert(contextMenu.maximizeItem.label.text ===
+        MutterTranslations.gettext('Restore window'),
+    'maximized window menu must offer Mutter\'s restore label');
     contextMenu.maximizeItem.activate(null);
     await waitFor(() => !betaWindow.is_maximized() && !betaEntry.maximized,
         'context menu unmaximizes the window');

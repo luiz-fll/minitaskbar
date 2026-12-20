@@ -42,7 +42,7 @@ export class WindowButton extends St.Button {
     }
 
     /**
-     * @param {import('./windowTracker.js').WindowEntry} entry - window entry
+     * @param {WindowEntry} entry - window entry
      * @param {number} iconSize - icon size in logical pixels
      */
     constructor(entry, iconSize) {
@@ -113,7 +113,7 @@ export class WindowButton extends St.Button {
         this.add_action(this._dragGesture);
     }
 
-    /** @returns {import('./windowTracker.js').WindowEntry} the window entry */
+    /** @returns {WindowEntry} the window entry */
     get entry() {
         return this._entry;
     }
@@ -128,7 +128,7 @@ export class WindowButton extends St.Button {
         return this._iconSize;
     }
 
-    /** @returns {import('gi://Clutter').Actor | null} current icon actor */
+    /** @returns {Clutter.Actor | null} current icon actor */
     get iconActor() {
         return this._iconActor;
     }
@@ -381,6 +381,9 @@ export class WindowButton extends St.Button {
         }
     }
 
+    /**
+     * Release transitions, pending tooltip work, and child actors.
+     */
     destroy() {
         this.remove_all_transitions();
         this._cancelTooltipTimeout();
@@ -399,6 +402,11 @@ export class WindowButton extends St.Button {
         super.destroy();
     }
 
+    /**
+     * React to pointer hover: schedule or dismiss the tooltip.
+     *
+     * @private
+     */
     _onHoverChanged() {
         if (this.hover && this._tooltipEnabled) {
             this._scheduleTooltip();
@@ -429,6 +437,11 @@ export class WindowButton extends St.Button {
         }
     }
 
+    /**
+     * Arm the hover delay before showing the tooltip.
+     *
+     * @private
+     */
     _scheduleTooltip() {
         this._cancelTooltipTimeout();
         this._tooltipTimeoutId = GLib.timeout_add_once(
@@ -439,6 +452,11 @@ export class WindowButton extends St.Button {
             });
     }
 
+    /**
+     * Cancel a pending hover-delay timeout, if any.
+     *
+     * @private
+     */
     _cancelTooltipTimeout() {
         if (!this._tooltipTimeoutId)
             return;
@@ -447,6 +465,12 @@ export class WindowButton extends St.Button {
         this._tooltipTimeoutId = 0;
     }
 
+    /**
+     * Primary click: minimize the focused window, otherwise restore and
+     * activate. Calls suppressed after a drag are ignored.
+     *
+     * @private
+     */
     _onClicked() {
         if (this._suppressClick) {
             // A drag just ended; do not also activate or minimize.
@@ -474,6 +498,14 @@ export class WindowButton extends St.Button {
         }
     }
 
+    /**
+     * Route pointer presses: primary resets click suppression, secondary
+     * requests the context menu.
+     *
+     * @param {Clutter.Event} event - button event
+     * @returns {boolean} event propagation result
+     * @private
+     */
     _onButtonPress(event) {
         const mouseButton = event.get_button();
 
@@ -491,6 +523,11 @@ export class WindowButton extends St.Button {
         return Clutter.EVENT_STOP;
     }
 
+    /**
+     * Pan gesture recognized: enter drag mode and notify the taskbar.
+     *
+     * @private
+     */
     _onDragRecognized() {
         this._dragging = true;
         this._suppressClick = true;
@@ -498,6 +535,11 @@ export class WindowButton extends St.Button {
         this.emit('drag-begin');
     }
 
+    /**
+     * Report the pointer's stage X while dragging.
+     *
+     * @private
+     */
     _onDragUpdate() {
         if (!this._dragging)
             return;
@@ -506,6 +548,7 @@ export class WindowButton extends St.Button {
         this.emit('drag-update', x);
     }
 
+    /** @private */
     _onDragEnded() {
         if (!this._dragging)
             return;
@@ -514,6 +557,7 @@ export class WindowButton extends St.Button {
         this.emit('drag-end');
     }
 
+    /** @private */
     _onDragCancelled() {
         if (!this._dragging)
             return;
@@ -522,6 +566,12 @@ export class WindowButton extends St.Button {
         this.emit('drag-cancel');
     }
 
+    /**
+     * Center the native tooltip on this item, below the panel and clamped to
+     * the primary monitor.
+     *
+     * @private
+     */
     _positionTooltip() {
         if (!this._tooltip)
             return;
@@ -555,6 +605,13 @@ export class WindowButton extends St.Button {
         this._tooltip.set_position(Math.round(x), Math.round(y));
     }
 
+    /**
+     * Apply the focused state and animate the title viewport accordingly.
+     *
+     * @param {object} [options] - options
+     * @param {boolean} [options.animate] - animate the width change
+     * @private
+     */
     _syncFocused({animate = true} = {}) {
         const focused = this._entry.focused;
         const generation = ++this._pillGeneration;
@@ -569,6 +626,16 @@ export class WindowButton extends St.Button {
         this._animatePill(animate, generation, focused);
     }
 
+    /**
+     * Animate the title viewport between collapsed and expanded.
+     *
+     * @param {boolean} animate - whether to animate
+     * @param {number} generation - pill state generation
+     * @param {boolean} focused - target state
+     * @param {object} [options] - options
+     * @param {boolean} [options.reset] - reset other animations first
+     * @private
+     */
     _animatePill(animate, generation, focused, {reset = true} = {}) {
         if (reset)
             this._resetAnimations();
@@ -609,6 +676,12 @@ export class WindowButton extends St.Button {
         });
     }
 
+    /**
+     * Complete a retraction if it is still the current state.
+     *
+     * @param {number} generation - pill state generation
+     * @private
+     */
     _finishRetract(generation) {
         if (generation !== this._pillGeneration || this._entry.focused)
             return;
@@ -619,12 +692,22 @@ export class WindowButton extends St.Button {
         this.remove_style_class_name('gnome-minitaskbar-pill');
     }
 
+    /**
+     * Track a running animation; the first one notifies the taskbar.
+     *
+     * @private
+     */
     _beginAnimation() {
         this._animationCount++;
         if (this._animationCount === 1)
             this.emit('animation-started');
     }
 
+    /**
+     * Complete one tracked animation; the last one notifies the taskbar.
+     *
+     * @private
+     */
     _endAnimation() {
         if (this._animationCount === 0)
             return;
@@ -634,6 +717,11 @@ export class WindowButton extends St.Button {
             this.emit('animation-settled');
     }
 
+    /**
+     * Drop all tracked animations and notify the taskbar immediately.
+     *
+     * @private
+     */
     _resetAnimations() {
         if (this._animationCount === 0)
             return;
@@ -642,6 +730,12 @@ export class WindowButton extends St.Button {
         this.emit('animation-settled');
     }
 
+    /**
+     * Refresh the marquee, accessible name, tooltip text, and text color from
+     * the current entry title.
+     *
+     * @private
+     */
     _syncTitle() {
         const title = this._entry.title;
         // Window titles may contain newlines; the marquee is single-line.
@@ -653,6 +747,13 @@ export class WindowButton extends St.Button {
             this._tooltip.text = title;
     }
 
+    /**
+     * Push the panel item's text color into the marquee while it is inside the
+     * panel. Closing items are reparented out of the panel and keep the last
+     * known color.
+     *
+     * @private
+     */
     _syncTextColor() {
         if (!this._marquee || !this._isInPanel())
             return;
@@ -666,6 +767,10 @@ export class WindowButton extends St.Button {
         }
     }
 
+    /**
+     * @returns {boolean} whether this item is still inside the panel tree
+     * @private
+     */
     _isInPanel() {
         if (!Main.panel)
             return false;
@@ -677,6 +782,11 @@ export class WindowButton extends St.Button {
         return false;
     }
 
+    /**
+     * Recreate the icon actor from the current application association.
+     *
+     * @private
+     */
     _syncIcon() {
         const previous = this._iconActor;
         let actor = null;

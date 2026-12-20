@@ -3,6 +3,7 @@ _build/
 dist/
 *.shell-extension.zip
 node_modules/
+docs/api/
 
 # Local test and development artifacts
 .dev/

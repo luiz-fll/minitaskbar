@@ -28,7 +28,7 @@ export class OverflowWindowItem extends PopupMenu.PopupBaseMenuItem {
     }
 
     /**
-     * @param {import('./windowTracker.js').WindowEntry} entry - window entry
+     * @param {WindowEntry} entry - window entry
      * @param {number} iconSize - icon size in logical pixels
      * @param {object} [callbacks] - callbacks
      * @param {Function} [callbacks.onClose] - close the represented window
@@ -98,7 +98,7 @@ export class OverflowWindowItem extends PopupMenu.PopupBaseMenuItem {
         });
     }
 
-    /** @returns {import('./windowTracker.js').WindowEntry} the entry */
+    /** @returns {WindowEntry} the entry */
     get entry() {
         return this._entry;
     }
@@ -138,6 +138,9 @@ export class OverflowWindowItem extends PopupMenu.PopupBaseMenuItem {
         }
     }
 
+    /**
+     * Stop the row marquee before destroying the menu item.
+     */
     destroy() {
         if (this._marquee) {
             this._marquee.destroy();
@@ -146,6 +149,11 @@ export class OverflowWindowItem extends PopupMenu.PopupBaseMenuItem {
         super.destroy();
     }
 
+    /**
+     * Recreate the icon from the current application association.
+     *
+     * @private
+     */
     _syncIcon() {
         const previous = this._iconActor;
         let actor = null;
@@ -181,9 +189,9 @@ export class OverflowWindowItem extends PopupMenu.PopupBaseMenuItem {
  */
 export class OverflowMenu {
     /**
-     * @param {import('./windowButton.js').WindowButton} overflowButton - anchor
+     * @param {WindowButton} overflowButton - anchor
      * @param {object} params - dependencies
-     * @param {import('./windowOrder.js').WindowOrder} params.order - authoritative order
+     * @param {WindowOrder} params.order - authoritative order
      * @param {number} params.iconSize - icon size in logical pixels
      */
     constructor(overflowButton, {order, iconSize}) {
@@ -231,14 +239,17 @@ export class OverflowMenu {
         return this._items.get(id) ?? null;
     }
 
+    /** Open the overflow menu. */
     open() {
         this._menu?.open();
     }
 
+    /** Close the overflow menu. */
     close() {
         this._menu?.close();
     }
 
+    /** Toggle the overflow menu. */
     toggle() {
         this._menu?.toggle();
     }
@@ -246,7 +257,7 @@ export class OverflowMenu {
     /**
      * Reconcile the menu with the current overflow entries.
      *
-     * @param {import('./windowTracker.js').WindowEntry[]} entries - entries
+     * @param {WindowEntry[]} entries - entries
      *   currently hidden from the main taskbar, in authoritative order
      */
     sync(entries) {
@@ -281,13 +292,14 @@ export class OverflowMenu {
     /**
      * Forward a tracker property change to the matching overflow item.
      *
-     * @param {import('./windowTracker.js').WindowEntry} entry - changed entry
+     * @param {WindowEntry} entry - changed entry
      * @param {string} property - changed property
      */
     updateEntry(entry, property) {
         this._items.get(entry.id)?.update(property);
     }
 
+    /** Destroy the menu and all of its items. */
     destroy() {
         if (!this._menu)
             return;
@@ -298,6 +310,13 @@ export class OverflowMenu {
         menu.destroy();
     }
 
+    /**
+     * Activate an overflow item: restore, focus, close the menu, and move the
+     * window to the front of the authoritative order.
+     *
+     * @param {OverflowWindowItem} item - activated item
+     * @private
+     */
     _activateItem(item) {
         if (!this._menu || !this._items.has(item.entry.id) || item.closing)
             return;
@@ -317,6 +336,10 @@ export class OverflowMenu {
         this._order.moveToFront(entry.id);
     }
 
+    /**
+     * @param {WindowEntry} entry - window entry
+     * @private
+     */
     _closeWindow(entry) {
         try {
             entry.window.delete(global.get_current_time());
@@ -325,6 +348,13 @@ export class OverflowMenu {
         }
     }
 
+    /**
+     * Remove one item, collapsing its row when the menu is open.
+     *
+     * @param {number} id - window id
+     * @param {OverflowWindowItem} item - item to remove
+     * @private
+     */
     _removeItem(id, item) {
         this._items.delete(id);
         item.marquee.setScrollingEnabled(false);
@@ -345,6 +375,12 @@ export class OverflowMenu {
         });
     }
 
+    /**
+     * Start or stop row marquees with the menu's open state.
+     *
+     * @param {boolean} open - whether the menu is open
+     * @private
+     */
     _onOpenStateChanged(open) {
         for (const item of this.items)
             item.marquee.setScrollingEnabled(open);

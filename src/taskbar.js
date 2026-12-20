@@ -25,8 +25,8 @@ export class Taskbar extends St.BoxLayout {
     }
 
     /**
-     * @param {import('./windowTracker.js').WindowTracker} tracker - active tracker
-     * @param {import('./windowOrder.js').WindowOrder} order - active order
+     * @param {WindowTracker} tracker - active tracker
+     * @param {WindowOrder} order - active order
      * @param {object} [params] - options
      * @param {number} [params.iconSize] - icon size in logical pixels
      */
@@ -150,7 +150,7 @@ export class Taskbar extends St.BoxLayout {
         return this._overflowMenu;
     }
 
-    /** @returns {import('./windowTracker.js').WindowEntry[]} hidden entries */
+    /** @returns {WindowEntry[]} hidden entries */
     get overflowEntries() {
         if (!this._order)
             return [];
@@ -235,6 +235,14 @@ export class Taskbar extends St.BoxLayout {
         super.destroy();
     }
 
+    /**
+     * Create and wire the taskbar item for one tracked window.
+     *
+     * @param {WindowEntry} entry - window entry
+     * @param {object} [options] - options
+     * @param {boolean} [options.animate] - play the open animation
+     * @private
+     */
     _addButton(entry, {animate = false} = {}) {
         if (this._buttonsById.has(entry.id))
             return;
@@ -259,6 +267,12 @@ export class Taskbar extends St.BoxLayout {
             button.animateOpen();
     }
 
+    /**
+     * Handle a window entering the eligible set.
+     *
+     * @param {WindowEntry} entry - added entry
+     * @private
+     */
     _onWindowAdded(entry) {
         if (!this.active || !entry)
             return;
@@ -271,6 +285,15 @@ export class Taskbar extends St.BoxLayout {
         this._queueLayoutUpdate();
     }
 
+    /**
+     * Handle a window leaving the eligible set.
+     *
+     * Visible items play a shrink animation as a UI-group overlay; hidden
+     * overflow items are destroyed directly.
+     *
+     * @param {WindowEntry} entry - removed entry
+     * @private
+     */
     _onWindowRemoved(entry) {
         if (!this.active || !entry)
             return;
@@ -300,6 +323,11 @@ export class Taskbar extends St.BoxLayout {
         this._queueLayoutUpdate();
     }
 
+    /**
+     * React to an authoritative order change (move, displacement, reorder).
+     *
+     * @private
+     */
     _onOrderChanged() {
         const previous = this._captureVisualPositions();
         this._syncChildOrder();
@@ -325,6 +353,17 @@ export class Taskbar extends St.BoxLayout {
         menu.destroy();
     }
 
+    /**
+     * Forward a tracker property change to the button and overflow item.
+     *
+     * Focus changes alter the pill width and therefore schedule a new
+     * distribution; a newly focused window opened while overflowed is moved
+     * to the front of the order.
+     *
+     * @param {WindowEntry} entry - changed entry
+     * @param {string} property - changed property
+     * @private
+     */
     _onWindowChanged(entry, property) {
         if (!this.active || !entry)
             return;
@@ -354,6 +393,12 @@ export class Taskbar extends St.BoxLayout {
         }
     }
 
+    /**
+     * Detach a visible item into the UI group and animate its close.
+     *
+     * @param {WindowButton} button - closing item
+     * @private
+     */
     _startClosingAnimation(button) {
         let x = 0;
         let y = 0;
@@ -485,6 +530,13 @@ export class Taskbar extends St.BoxLayout {
         this._resumeAfterDrag();
     }
 
+    /**
+     * Cancel an active drag.
+     *
+     * @param {object} [options] - options
+     * @param {boolean} [options.revert] - restore the pre-drag order
+     * @private
+     */
     _cancelDrag({revert = true} = {}) {
         const state = this._dragState;
         if (!state)
@@ -568,6 +620,14 @@ export class Taskbar extends St.BoxLayout {
         return found || this._order.length === 1 ? targetIndex : -1;
     }
 
+    /**
+     * Reorder window actors to match the authoritative sequence.
+     *
+     * Uses in-place child reordering so an active drag gesture is not
+     * cancelled, and keeps the overflow button last.
+     *
+     * @private
+     */
     _syncChildOrder() {
         if (!this._order)
             return;
@@ -685,6 +745,12 @@ export class Taskbar extends St.BoxLayout {
         }
     }
 
+    /**
+     * Watch panel/left-box allocation and monitor changes so the item/
+     * overflow split is recalculated when available width changes.
+     *
+     * @private
+     */
     _connectPanelGeometrySignals() {
         const connect = (owner, signal) => {
             if (!owner)
@@ -708,11 +774,23 @@ export class Taskbar extends St.BoxLayout {
         connect(Main.layoutManager, 'monitors-changed');
     }
 
+    /**
+     * @returns {St.Widget | null} the panel's left section container
+     * @private
+     */
     _getLeftBox() {
         return Main.panel?.statusArea?.activities?.container?.get_parent() ??
             null;
     }
 
+    /**
+     * Coalesce a distribution pass into one idle callback.
+     *
+     * Deferred while items are animating or being dragged, then resumed when
+     * the last animation settles.
+     *
+     * @private
+     */
     _queueLayoutUpdate() {
         if (this._layoutSourceId || !this.active)
             return;
@@ -827,6 +905,16 @@ export class Taskbar extends St.BoxLayout {
         return Math.max(0, leftCap - used - spacingWidth);
     }
 
+    /**
+     * Compute the main/overflow split and reconcile item visibility.
+     *
+     * Rightward pill expansion is the default. When the focused pill does not
+     * fit in the visible prefix, preceding items are persistently displaced
+     * through WindowOrder and the resulting order change triggers another
+     * pass.
+     *
+     * @private
+     */
     _updateDistribution() {
         if (!this.active || !this._order)
             return;
@@ -909,6 +997,13 @@ export class Taskbar extends St.BoxLayout {
         this._syncOverflowMenu();
     }
 
+    /**
+     * Show or hide one item while normalizing interrupted animations.
+     *
+     * @param {WindowButton} button - item
+     * @param {boolean} visible - desired visibility
+     * @private
+     */
     _setItemVisible(button, visible) {
         if (visible) {
             if (button.visible)
@@ -941,6 +1036,11 @@ export class Taskbar extends St.BoxLayout {
         }
     }
 
+    /**
+     * Create/parent the overflow button and its menu when overflow is needed.
+     *
+     * @private
+     */
     _ensureOverflowButton() {
         this._overflowNeeded = true;
         this._overflowGeneration++;
@@ -1001,6 +1101,11 @@ export class Taskbar extends St.BoxLayout {
         this.set_child_above_sibling(this._overflowButton, null);
     }
 
+    /**
+     * Fade the overflow button out and unparent it once nothing overflows.
+     *
+     * @private
+     */
     _hideOverflowButton() {
         const wasNeeded = this._overflowNeeded;
         this._overflowNeeded = false;
@@ -1035,6 +1140,11 @@ export class Taskbar extends St.BoxLayout {
         });
     }
 
+    /**
+     * Mirror the currently hidden entries into the overflow menu.
+     *
+     * @private
+     */
     _syncOverflowMenu() {
         if (!this._overflowMenu)
             return;
@@ -1042,6 +1152,11 @@ export class Taskbar extends St.BoxLayout {
         this._overflowMenu.sync(this.overflowEntries);
     }
 
+    /**
+     * @param {Clutter.Actor} actor - actor to measure
+     * @returns {number} natural preferred width
+     * @private
+     */
     _preferredWidth(actor) {
         try {
             return actor.get_preferred_width(-1)[1];
@@ -1057,7 +1172,7 @@ export class Taskbar extends St.BoxLayout {
      * Clutter's preferred-width cache may still contain the compact width
      * right after the title viewport becomes visible.
      *
-     * @param {import('./windowButton.js').WindowButton} button - item
+     * @param {WindowButton} button - item
      * @returns {number} width in logical pixels
      */
     _itemWidth(button) {
@@ -1072,6 +1187,12 @@ export class Taskbar extends St.BoxLayout {
         return button.compactWidth;
     }
 
+    /**
+     * @param {WindowButton[]} buttons - items
+     * @param {number} spacing - taskbar spacing
+     * @returns {number} total width including spacing
+     * @private
+     */
     _sumWidths(buttons, spacing) {
         let total = 0;
         for (let index = 0; index < buttons.length; index++) {
@@ -1082,6 +1203,10 @@ export class Taskbar extends St.BoxLayout {
         return total;
     }
 
+    /**
+     * @returns {number} horizontal spacing between taskbar items
+     * @private
+     */
     _getSpacing() {
         try {
             return Math.max(0, this.get_theme_node().get_length('spacing'));

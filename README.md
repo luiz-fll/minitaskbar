@@ -111,6 +111,17 @@ gnome-extensions pack -f -o dist --extra-source=src .
     tests/automation/phase10.js
 ```
 
+Localization is exercised in both target locales:
+
+```sh
+LANGUAGE=pt_BR ./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/localization.js
+LANGUAGE=en ./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/localization.js
+```
+
 Additional automation scripts can be loaded the same way:
 
 ```sh
@@ -133,6 +144,23 @@ Optionally load an extension package inside it:
 ```
 
 See `docs/ENVIRONMENT.md` for environment details and known limitations.
+
+## API documentation
+
+JSDoc generates a browsable HTML API site from the source comments. It
+complements the hand-written documents under `docs/`; it does not replace them.
+
+Requirements: Node.js 20 or newer and npm.
+
+```sh
+npm install        # installs the pinned jsdoc/docdash dev dependencies
+npm run docs       # or: ./scripts/generate-docs.sh
+```
+
+The generated site is written to `docs/api/index.html`. Configuration lives in
+`jsdoc.json` and covers `extension.js` plus every JavaScript module under
+`src/`. Generated documentation and `node_modules/` are gitignored and are not
+included in the extension package.
 
 ## Release
 

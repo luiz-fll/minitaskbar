@@ -77,6 +77,23 @@ the specification/plan documents.
 `WindowEntry` objects are live tracker-owned snapshots. Consumers treat them
 as read-only.
 
+## Localization
+
+Standard window-management labels in the context menu come from Mutter's
+gettext domain (`gettext.domain('mutter')`), reusing its existing catalog
+rather than duplicating translations:
+
+| Action | Mutter msgid |
+|---|---|
+| Minimize | `Hide window` |
+| Restore / Unmaximize | `Restore window` |
+| Maximize | `Maximize window` |
+| Close | `Close window` |
+
+Extension-specific strings (workspace labels, overflow labels) keep using the
+extension's own gettext domain. English remains the automatic fallback when a
+catalog or entry is missing.
+
 ## Authoritative ordering
 
 `WindowOrder` is documented in `docs/WINDOW_ORDERING.md`. Key invariants:
@@ -228,3 +245,4 @@ See `docs/ENVIRONMENT.md` for full details. Summary:
 | `docs/TASKBAR_RENDERING.md` | Rendering, pill/marquee, interaction, overflow, animations, tests |
 | `docs/ENVIRONMENT.md` | Verified isolated test environments and limitations |
 | `docs/RELEASE.md` | Packaging, verification, and release checklist |
+| `docs/api/index.html` | Generated JSDoc API reference (gitignored, not shipped) |

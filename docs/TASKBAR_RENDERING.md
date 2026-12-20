@@ -221,6 +221,12 @@ The menu contains:
   `Workspace N` with a dot ornament on the workspace currently containing the
   window. Sticky windows have no dot because they are on all workspaces.
 
+The standard labels come from Mutter's translation domain (`Hide window`,
+`Restore window`, `Maximize window`, `Close window`) so they are already
+localized; see `docs/ARCHITECTURE.md`. Actions are disabled when the window
+reports that it cannot be minimized, maximized, or closed, and each action
+re-checks window liveness when activated.
+
 Selecting a workspace calls `Meta.Window.change_workspace()`. If the window was
 focused, the destination workspace is also activated; otherwise the active
 workspace, focus, and activation state are left untouched.

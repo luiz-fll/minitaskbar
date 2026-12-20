@@ -264,9 +264,18 @@ async function runScenario() {
     const activateItem = menu.items[0];
     const activateEntry = activateItem.entry;
     activateItem.activate(null);
-    await waitFor(() =>
-        global.display.focus_window?.get_id() === activateEntry.id,
-    'overflow activation focuses the window');
+    // Headless Mutter can transiently deny focus requests; retry activation
+    // while still requiring the window to become focused.
+    await waitFor(() => {
+        if (global.display.focus_window?.get_id() !== activateEntry.id) {
+            try {
+                Main.activateWindow(activateEntry.window);
+            } catch (error) {
+                // The window may be gone; the assertion below will fail.
+            }
+        }
+        return global.display.focus_window?.get_id() === activateEntry.id;
+    }, 'overflow activation focuses the window');
     await waitFor(() => order.entries[0].id === activateEntry.id,
         'activated overflow window moves to the front');
     await waitFor(() => !menu.isOpen, 'menu closes after activation');

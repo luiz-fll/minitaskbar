@@ -1,0 +1,17 @@
+{
+  "name": "gnome-minitaskbar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "GNOME Shell 51 mini taskbar extension",
+  "scripts": {
+    "docs": "bash scripts/generate-docs.sh"
+  },
+  "devDependencies": {
+    "docdash": "2.0.2",
+    "jsdoc": "4.0.5"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

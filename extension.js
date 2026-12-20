@@ -5,13 +5,34 @@ import {TASKBAR_ROLE, TaskbarIndicator} from './src/taskbarIndicator.js';
 import {WindowOrder} from './src/windowOrder.js';
 import {WindowTracker} from './src/windowTracker.js';
 
+/**
+ * Position of the taskbar in the panel's left section: immediately after the
+ * workspace indicator ("activities") when the session mode provides it.
+ *
+ * @returns {number} insertion index for Main.panel.addToStatusArea()
+ */
 function getTaskbarPosition() {
     const leftPanelItems = Main.sessionMode.panel?.left ?? [];
     const activitiesIndex = leftPanelItems.indexOf('activities');
     return activitiesIndex >= 0 ? activitiesIndex + 1 : leftPanelItems.length;
 }
 
-export default class MiniTaskbarExtension extends Extension {
+/**
+ * GNOME Shell 51 extension entry point.
+ *
+ * Owns the lifetime of the tracking, ordering, and rendering tree and
+ * registers the taskbar indicator in the panel's left section. Resources are
+ * created in dependency order and destroyed in reverse order.
+ *
+ * @class
+ * @extends Extension
+ */
+class MiniTaskbarExtension extends Extension {
+    /**
+     * Build the window tracker, authoritative order, and panel indicator.
+     *
+     * Rolls back every partially created resource if initialization fails.
+     */
     enable() {
         if (!Main.panel)
             throw new Error('GNOME Shell top panel is unavailable');
@@ -42,20 +63,28 @@ export default class MiniTaskbarExtension extends Extension {
         }
     }
 
+    /** Destroy the indicator, ordering model, and tracker. */
     disable() {
         this._destroyResources();
     }
 
-    /** @returns {WindowTracker | null} */
+    /** @returns {WindowTracker | null} active window tracker, if enabled */
     get windowTracker() {
         return this._tracker ?? null;
     }
 
-    /** @returns {WindowOrder | null} */
+    /** @returns {WindowOrder | null} authoritative order, if enabled */
     get windowOrder() {
         return this._order ?? null;
     }
 
+    /**
+     * Destroy owned resources in reverse dependency order.
+     *
+     * Idempotent: used both for enable() rollback and for disable().
+     *
+     * @private
+     */
     _destroyResources() {
         if (this._indicator) {
             const indicator = this._indicator;
@@ -76,3 +105,5 @@ export default class MiniTaskbarExtension extends Extension {
         }
     }
 }
+
+export default MiniTaskbarExtension;

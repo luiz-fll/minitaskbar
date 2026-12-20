@@ -468,6 +468,12 @@ export class WindowTracker extends EventEmitter {
         this.disconnectAll();
     }
 
+    /**
+     * Connect to Shell/Mutter facilities and seed entries from the current
+     * window set. Discovery uses list_all_windows(), never MRU tab order.
+     *
+     * @private
+     */
     _start() {
         this._display = global.display;
         this._workspaceManager = global.workspace_manager;
@@ -517,6 +523,14 @@ export class WindowTracker extends EventEmitter {
         }
     }
 
+    /**
+     * Attach lifecycle/state handlers to one Mutter window.
+     *
+     * @param {Meta.Window} window - window to watch
+     * @param {boolean} deferEvaluation - defer the first eligibility check
+     * @returns {number | null} Meta window id, or null when untrackable
+     * @private
+     */
     _watchWindow(window, deferEvaluation) {
         const id = this._getWindowId(window);
         if (id === null)
@@ -573,6 +587,12 @@ export class WindowTracker extends EventEmitter {
         return id;
     }
 
+    /**
+     * Evaluate a new window on idle, after Wayland properties have settled.
+     *
+     * @param {number} id - Meta window id
+     * @private
+     */
     _scheduleWindowEvaluation(id) {
         if (this._pendingEvaluations.has(id))
             return;
@@ -650,6 +670,12 @@ export class WindowTracker extends EventEmitter {
         this._detachWindowSignals(id);
     }
 
+    /**
+     * Re-check eligibility and add or remove the entry accordingly.
+     *
+     * @param {Meta.Window} window - window to evaluate
+     * @private
+     */
     _reevaluateWindow(window) {
         const id = this._getWindowId(window);
         if (id === null || !this._active || !this._windowSignals.has(id))
@@ -667,6 +693,13 @@ export class WindowTracker extends EventEmitter {
         }
     }
 
+    /**
+     * Create and publish the entry for a newly eligible window.
+     *
+     * @param {Meta.Window} window - eligible window
+     * @param {number} id - Meta window id
+     * @private
+     */
     _addEntry(window, id) {
         if (this._entries.has(id))
             return;
@@ -697,6 +730,13 @@ export class WindowTracker extends EventEmitter {
         }
     }
 
+    /**
+     * Remove an entry and reconcile focus if it was the focused one.
+     *
+     * @param {number} id - Meta window id
+     * @param {WindowEntry} entry - entry to remove
+     * @private
+     */
     _removeEntry(id, entry) {
         if (this._entries.get(id) !== entry)
             return;
@@ -832,6 +872,10 @@ export class WindowTracker extends EventEmitter {
         this.emit('focused-window-changed', newEntry, oldEntry);
     }
 
+    /**
+     * @returns {WindowEntry | null} entry for Mutter's current focus window
+     * @private
+     */
     _findFocusedEntry() {
         if (!this._display)
             return null;
@@ -870,6 +914,12 @@ export class WindowTracker extends EventEmitter {
         });
     }
 
+    /**
+     * Refresh app object/id/name/icon for every entry after a coalesced
+     * tracked-windows-changed notification.
+     *
+     * @private
+     */
     _refreshTrackedApplications() {
         if (!this._active)
             return;

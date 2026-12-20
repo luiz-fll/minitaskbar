@@ -1,0 +1,35 @@
+{
+  "source": {
+    "include": ["extension.js", "src"],
+    "includePattern": ".+\\.js$",
+    "excludePattern": "(^|/)(node_modules|docs|dist|tests|scripts)/"
+  },
+  "opts": {
+    "destination": "docs/api",
+    "recurse": true,
+    "template": "node_modules/docdash",
+    "readme": "README.md",
+    "encoding": "utf8",
+    "access": "all"
+  },
+  "plugins": ["plugins/markdown"],
+  "docdash": {
+    "private": true,
+    "static": false,
+    "sort": true,
+    "search": true,
+    "wrap": true,
+    "typedefs": true,
+    "includeDate": false,
+    "menu": {
+      "Project README": {
+        "href": "../../README.md",
+        "target": "_blank"
+      },
+      "Architecture": {
+        "href": "../ARCHITECTURE.md",
+        "target": "_blank"
+      }
+    }
+  }
+}

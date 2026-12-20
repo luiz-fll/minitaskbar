@@ -2,9 +2,15 @@ import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
+import {domain} from 'gettext';
+
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+
+// Standard window-management vocabulary is already translated by Mutter.
+// Reuse its domain instead of duplicating those strings in the extension.
+const MutterTranslations = domain('mutter');
 
 /**
  * Workspace entry in the context menu's "Move to Workspace" submenu.
@@ -56,7 +62,7 @@ export class WorkspaceMenuItem extends PopupMenu.PopupBaseMenuItem {
  */
 export class WindowContextMenu {
     /**
-     * @param {import('./windowButton.js').WindowButton} button - source button
+     * @param {WindowButton} button - source button
      */
     constructor(button) {
         this._button = button;
@@ -74,7 +80,7 @@ export class WindowContextMenu {
         this._build();
     }
 
-    /** @returns {import('./windowButton.js').WindowButton} source button */
+    /** @returns {WindowButton} source button */
     get sourceButton() {
         return this._button;
     }
@@ -109,10 +115,12 @@ export class WindowContextMenu {
         return this._workspaceItems.slice();
     }
 
+    /** Open the menu below its source button. */
     open() {
         this._menu?.open();
     }
 
+    /** Close and destroy the menu and its items. */
     destroy() {
         if (!this._menu)
             return;
@@ -127,12 +135,22 @@ export class WindowContextMenu {
         menu.destroy();
     }
 
+    /**
+     * Build the menu items from the window's state at open time.
+     *
+     * The menu intentionally does not live-update; actions re-check the
+     * window when activated.
+     *
+     * @private
+     */
     _build() {
         const window = this._window;
 
         const minimized = window.minimized;
         this._minimizeItem = this._menu.addAction(
-            minimized ? _('Restore') : _('Minimize'),
+            minimized
+                ? MutterTranslations.gettext('Restore window')
+                : MutterTranslations.gettext('Hide window'),
             () => this._minimizeOrRestore());
         // Restoring a minimized window stays available even if minimizing is
         // not supported.
@@ -140,16 +158,18 @@ export class WindowContextMenu {
             this._minimizeItem.setSensitive(false);
 
         this._maximizeItem = this._menu.addAction(
-            window.is_maximized() ? _('Unmaximize') : _('Maximize'),
+            window.is_maximized()
+                ? MutterTranslations.gettext('Restore window')
+                : MutterTranslations.gettext('Maximize window'),
             () => this._maximizeOrUnmaximize());
         if (!window.can_maximize())
             this._maximizeItem.setSensitive(false);
 
         this._menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        this._closeItem = this._menu.addAction(_('Close'), () => {
-            this._closeWindow();
-        });
+        this._closeItem = this._menu.addAction(
+            MutterTranslations.gettext('Close window'),
+            () => this._closeWindow());
         if (!window.can_close())
             this._closeItem.setSensitive(false);
 
@@ -200,6 +220,7 @@ export class WindowContextMenu {
         }
     }
 
+    /** @private */
     _minimizeOrRestore() {
         if (!this._isWindowUsable())
             return;
@@ -215,6 +236,7 @@ export class WindowContextMenu {
         }
     }
 
+    /** @private */
     _maximizeOrUnmaximize() {
         if (!this._isWindowUsable() || !this._window.can_maximize())
             return;
@@ -229,6 +251,7 @@ export class WindowContextMenu {
             window.maximize();
     }
 
+    /** @private */
     _closeWindow() {
         if (!this._isWindowUsable() || !this._window.can_close())
             return;
@@ -236,6 +259,13 @@ export class WindowContextMenu {
         this._window.delete(global.get_current_time());
     }
 
+    /**
+     * Move the window to a workspace. The user follows only when the window
+     * was focused.
+     *
+     * @param {Meta.Workspace} workspace - destination
+     * @private
+     */
     _moveToWorkspace(workspace) {
         if (!this._menu || !workspace || !this._isWindowUsable())
             return;

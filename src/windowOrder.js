@@ -13,7 +13,7 @@ import {EventEmitter} from 'resource:///org/gnome/shell/misc/signals.js';
  */
 export class WindowOrder extends EventEmitter {
     /**
-     * @param {import('./windowTracker.js').WindowTracker} tracker - active tracker
+     * @param {WindowTracker} tracker - active tracker
      */
     constructor(tracker) {
         super();
@@ -69,7 +69,7 @@ export class WindowOrder extends EventEmitter {
      * Consumers must treat the array as read-only and perform mutations only
      * through the methods below.
      *
-     * @returns {import('./windowTracker.js').WindowEntry[]} ordered entries
+     * @returns {WindowEntry[]} ordered entries
      */
     get entries() {
         return this._entries.slice();
@@ -89,7 +89,7 @@ export class WindowOrder extends EventEmitter {
 
     /**
      * @param {number} id - Meta.Window.get_id() value
-     * @returns {import('./windowTracker.js').WindowEntry | null} entry at id
+     * @returns {WindowEntry | null} entry at id
      */
     getEntryById(id) {
         const index = this._indexById.get(id);
@@ -212,6 +212,7 @@ export class WindowOrder extends EventEmitter {
         this.disconnectAll();
     }
 
+    /** @private */
     _onWindowAdded(entry) {
         if (!this.active || !entry)
             return;
@@ -224,6 +225,7 @@ export class WindowOrder extends EventEmitter {
         this.emit('window-added', entry, this._entries.length - 1);
     }
 
+    /** @private */
     _onWindowRemoved(entry) {
         if (!this.active || !entry)
             return;
@@ -237,6 +239,11 @@ export class WindowOrder extends EventEmitter {
         this.emit('window-removed', removed, index);
     }
 
+    /**
+     * Rebuild the id-to-index lookup after a structural change.
+     *
+     * @private
+     */
     _rebuildIndex() {
         this._indexById.clear();
         for (let index = 0; index < this._entries.length; index++)

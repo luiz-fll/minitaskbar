@@ -141,6 +141,9 @@ export class MarqueeLabel extends St.DrawingArea {
         this._restart();
     }
 
+    /**
+     * Stop the marquee timeout before destroying the drawing area.
+     */
     destroy() {
         if (this._destroyed)
             return;
@@ -154,6 +157,11 @@ export class MarqueeLabel extends St.DrawingArea {
         super.destroy();
     }
 
+    /**
+     * Re-arm the marquee after a text, focus, or style change.
+     *
+     * @private
+     */
     _restart() {
         this._stop();
 
@@ -164,6 +172,11 @@ export class MarqueeLabel extends St.DrawingArea {
         this._start();
     }
 
+    /**
+     * Measure the single-copy text width with the widget's theme font.
+     *
+     * @private
+     */
     _measure() {
         try {
             const context = this.create_pango_context();
@@ -182,6 +195,11 @@ export class MarqueeLabel extends St.DrawingArea {
         }
     }
 
+    /**
+     * Start the scroll timeout when the text is wider than the viewport.
+     *
+     * @private
+     */
     _start() {
         if (this._sourceId || !this._enabled ||
             this._textWidth <= this._viewportWidth || this._period <= 0) {
@@ -197,6 +215,11 @@ export class MarqueeLabel extends St.DrawingArea {
             });
     }
 
+    /**
+     * Stop scrolling and reset the offset.
+     *
+     * @private
+     */
     _stop() {
         if (this._sourceId) {
             GLib.source_remove(this._sourceId);
@@ -207,12 +230,22 @@ export class MarqueeLabel extends St.DrawingArea {
         this.queue_repaint();
     }
 
+    /**
+     * Advance the marquee offset and request a repaint.
+     *
+     * @private
+     */
     _tick() {
         const elapsed = (GLib.get_monotonic_time() - this._startUs) / 1e6;
         this._offset = (elapsed * this._speed) % this._period;
         this.queue_repaint();
     }
 
+    /**
+     * Acquire the Cairo context, draw, and always dispose the context.
+     *
+     * @private
+     */
     _onRepaint() {
         if (this._destroyed || this._text === '')
             return;
@@ -276,6 +309,12 @@ export class MarqueeLabel extends St.DrawingArea {
         return gradient;
     }
 
+    /**
+     * Paint the title at the current offset and apply the edge-fade mask.
+     *
+     * @param {object} cr - Cairo context owned by the caller
+     * @private
+     */
     _draw(cr) {
         const width = this.get_width();
         const height = this.get_height();

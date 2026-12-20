@@ -7,6 +7,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import {Taskbar} from './taskbar.js';
 
+/** Panel status-area role used for the taskbar indicator. */
 export const TASKBAR_ROLE = 'gnome-minitaskbar';
 
 const FALLBACK_ICON_SIZE = 16;
@@ -14,6 +15,11 @@ const FALLBACK_ICON_SIZE = 16;
 // The shell theme sizes panel icons at 1.091em relative to the panel font.
 const PANEL_ICON_SIZE_RATIO = 1.091;
 
+/**
+ * Derive the icon size used by other panel components from the panel font.
+ *
+ * @returns {number} icon size in logical pixels
+ */
 function getPanelIconSize() {
     try {
         const container = Main.panel?.statusArea?.activities?.container;
@@ -39,8 +45,8 @@ export class TaskbarIndicator extends PanelMenu.Button {
     }
 
     /**
-     * @param {import('./windowTracker.js').WindowTracker} tracker - active tracker
-     * @param {import('./windowOrder.js').WindowOrder} order - active order
+     * @param {WindowTracker} tracker - active tracker
+     * @param {WindowOrder} order - active order
      */
     constructor(tracker, order) {
         super(0.0, _('Window taskbar'), true);
@@ -71,6 +77,12 @@ export class TaskbarIndicator extends PanelMenu.Button {
         return this._taskbar ?? null;
     }
 
+    /**
+     * Destroy the hosted taskbar before the panel button tears down its
+     * container and menu.
+     *
+     * @private
+     */
     _onDestroy() {
         if (this._taskbar) {
             this._taskbar.destroy();
