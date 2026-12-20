@@ -217,15 +217,17 @@ The menu contains:
   unminimizes and activates the window.
 - **Maximize** or **Unmaximize**, depending on `Meta.Window.is_maximized()`.
 - **Close**, which calls `Meta.Window.delete()`.
-- **Move to Workspace**, a submenu listing every workspace as
+- A workspace list after a separator, one row per workspace, labeled
   `Workspace N` with a dot ornament on the workspace currently containing the
   window. Sticky windows have no dot because they are on all workspaces.
 
 The standard labels come from Mutter's translation domain (`Hide window`,
 `Restore window`, `Maximize window`, `Close window`) so they are already
-localized; see `docs/ARCHITECTURE.md`. Actions are disabled when the window
-reports that it cannot be minimized, maximized, or closed, and each action
-re-checks window liveness when activated.
+localized; workspace entries reuse Mutter's `Workspace %d`. The `Move to
+Workspace` submenu title has no generic GNOME/Mutter msgid and remains English.
+See `docs/ARCHITECTURE.md`. Actions are disabled when the window reports that
+it cannot be minimized, maximized, or closed, and each action re-checks window
+liveness when activated.
 
 Selecting a workspace calls `Meta.Window.change_workspace()`. If the window was
 focused, the destination workspace is also activated; otherwise the active
@@ -465,7 +467,7 @@ Phase 6 coverage:
 - right-click signal opening a menu anchored to the clicked button;
 - state-dependent Minimize/Restore and Maximize/Unmaximize labels and actions;
 - Close removing the window and its taskbar item;
-- workspace submenu listing every workspace with exactly one dot on the
+- workspace list listing every workspace with exactly one dot on the
   window's workspace;
 - moving an inactive window leaving the active workspace and focus unchanged;
 - moving the focused window following it to the destination workspace;

@@ -115,7 +115,7 @@ See `docs/TASKBAR_RENDERING.md`.
 The Phase 6 interaction test (`tests/automation/phase6.js`) verifies left-click
 minimization of the focused window, restore and activation of minimized and
 inactive windows, preserved maximized state, context-menu labels and actions
-for minimize/restore, maximize/unmaximize, and close, the workspace submenu's
+for minimize/restore, maximize/unmaximize, and close, the workspace list's
 per-workspace dot indicator, workspace movement semantics (following only a
 focused window), drag-and-drop reordering through the pointer-drag signal path
 (including cancellation and teardown mid-drag), and menu teardown on disable.

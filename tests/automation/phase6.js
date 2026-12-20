@@ -260,8 +260,12 @@ async function runScenario() {
     assert(contextMenu.closeItem.label.text ===
         MutterTranslations.gettext('Close window'),
     'context menu must offer Mutter\'s close label');
-    assert(contextMenu.workspaceSubmenu,
-        'context menu must offer a workspace submenu');
+    assert(contextMenu.workspaceItems.length ===
+        global.workspace_manager.get_n_workspaces(),
+    'context menu must list every workspace directly');
+    assert(contextMenu.workspaceItems.every(item =>
+        item.get_parent() === contextMenu.menu.box),
+    'workspace entries must be direct menu children, not a submenu');
 
     contextMenu.minimizeItem.activate(null);
     await waitFor(() => betaWindow.minimized && betaEntry.minimized,
@@ -334,7 +338,7 @@ async function runScenario() {
     let workspaceItems = contextMenu.workspaceItems;
     assert(workspaceItems.length ===
         global.workspace_manager.get_n_workspaces(),
-    'workspace submenu must list every workspace');
+    'workspace list must list every workspace');
     assert(workspaceItems.every(item => item.label.text.length > 0),
         'every workspace item must have a label');
     const currentItems = workspaceItems.filter(item => item.current);

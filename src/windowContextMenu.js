@@ -4,7 +4,6 @@ import St from 'gi://St';
 
 import {domain} from 'gettext';
 
-import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
@@ -13,7 +12,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 const MutterTranslations = domain('mutter');
 
 /**
- * Workspace entry in the context menu's "Move to Workspace" submenu.
+ * Workspace entry in the context menu's workspace list.
  *
  * The dot ornament marks the workspace that currently contains the window.
  */
@@ -105,11 +104,6 @@ export class WindowContextMenu {
         return this._closeItem;
     }
 
-    /** @returns {PopupMenu.PopupSubMenuMenuItem | null} workspace submenu */
-    get workspaceSubmenu() {
-        return this._workspaceSubmenu;
-    }
-
     /** @returns {WorkspaceMenuItem[]} workspace entries in index order */
     get workspaceItems() {
         return this._workspaceItems.slice();
@@ -130,7 +124,6 @@ export class WindowContextMenu {
         this._minimizeItem = null;
         this._maximizeItem = null;
         this._closeItem = null;
-        this._workspaceSubmenu = null;
         this._workspaceItems = [];
         menu.destroy();
     }
@@ -175,10 +168,9 @@ export class WindowContextMenu {
 
         this._menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-        this._workspaceSubmenu =
-            new PopupMenu.PopupSubMenuMenuItem(_('Move to Workspace'));
-        this._menu.addMenuItem(this._workspaceSubmenu);
-
+        // Workspace names reuse Mutter's "Workspace %d" msgid. The list is
+        // shown directly in the menu (no submenu) so every workspace is one
+        // click away.
         const workspaceManager = global.workspace_manager;
         const windowWorkspaceIndex = this._entry.onAllWorkspaces
             ? -1
@@ -191,11 +183,12 @@ export class WindowContextMenu {
                 workspaceManager.get_workspace_by_index(index);
             const item = new WorkspaceMenuItem(
                 workspace,
-                _('Workspace %d').format(index + 1),
+                MutterTranslations.gettext('Workspace %d')
+                    .replace('%d', String(index + 1)),
                 index === windowWorkspaceIndex);
             item.connect('activate', () =>
                 this._moveToWorkspace(workspace));
-            this._workspaceSubmenu.menu.addMenuItem(item);
+            this._menu.addMenuItem(item);
             this._workspaceItems.push(item);
         }
     }

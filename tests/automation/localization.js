@@ -106,6 +106,17 @@ function expectedLabel(kind) {
     return MutterTranslations.gettext(msgid);
 }
 
+function expectedWorkspaceName(index) {
+    const lang = language();
+
+    if (lang.startsWith('pt'))
+        return `Espaço de trabalho ${index + 1}`;
+    if (lang.startsWith('en') || lang === 'c' || lang === 'posix')
+        return `Workspace ${index + 1}`;
+    return MutterTranslations.gettext('Workspace %d')
+        .replace('%d', String(index + 1));
+}
+
 async function runScenario() {
     const languageBefore = GLib.getenv('LANGUAGE');
     const langBefore = GLib.getenv('LANG');
@@ -136,6 +147,17 @@ async function runScenario() {
         `maximize label mismatch in locale ${language()}`);
     assert(menu.closeItem.label.text === expectedLabel('close'),
         `close label mismatch in locale ${language()}`);
+
+    // Workspace names reuse Mutter's "Workspace %d" msgid.
+    const workspaceItems = menu.workspaceItems;
+    assert(workspaceItems.length ===
+        global.workspace_manager.get_n_workspaces(),
+    'workspace list must list every workspace');
+    for (let index = 0; index < workspaceItems.length; index++) {
+        assert(workspaceItems[index].label.text ===
+            expectedWorkspaceName(index),
+        `workspace ${index + 1} label mismatch in locale ${language()}`);
+    }
 
     // Minimized window: restore.
     menu.minimizeItem.activate(null);

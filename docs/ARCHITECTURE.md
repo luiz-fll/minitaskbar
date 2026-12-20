@@ -51,7 +51,7 @@ Dependents are always destroyed before their inputs.
 | `src/windowButton.js` | One window item: icon, pill/title, tooltip, click, right-click, drag source |
 | `src/marqueeLabel.js` | Clipped single-line title drawing with continuous marquee and alpha edge fading |
 | `src/overflowMenu.js` | Overflow popup and rows (icon, marquee title, close, activation) |
-| `src/windowContextMenu.js` | Right-click window menu and workspace submenu |
+| `src/windowContextMenu.js` | Right-click window menu and workspace list |
 | `src/animations.js` | Shared animation durations and easing |
 
 Development-only files live outside `src/`: `scripts/`, `tests/`, `docs/`, and
@@ -89,6 +89,9 @@ rather than duplicating translations:
 | Restore / Unmaximize | `Restore window` |
 | Maximize | `Maximize window` |
 | Close | `Close window` |
+| Workspace name | `Workspace %d` |
+
+Workspace rows are listed directly in the context menu after a separator.
 
 Extension-specific strings (workspace labels, overflow labels) keep using the
 extension's own gettext domain. English remains the automatic fallback when a
