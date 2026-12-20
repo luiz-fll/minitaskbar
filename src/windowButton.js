@@ -4,6 +4,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {ANIMATION, EASING, EASING_IN} from './animations.js';
 import {MarqueeLabel} from './marqueeLabel.js';
 
 // Title viewport expressed in icon widths. The pill's total width therefore
@@ -32,6 +33,8 @@ export class WindowButton extends St.Button {
                 'drag-update': {param_types: [GObject.TYPE_DOUBLE]},
                 'drag-end': {},
                 'drag-cancel': {},
+                'animation-started': {},
+                'animation-settled': {},
             },
         }, this);
     }
@@ -58,6 +61,8 @@ export class WindowButton extends St.Button {
         this._tooltip = null;
         this._dragging = false;
         this._suppressClick = false;
+        this._pillGeneration = 0;
+        this._animationCount = 0;
 
         this._contentBox = new St.BoxLayout({
             y_align: Clutter.ActorAlign.CENTER,
@@ -78,7 +83,7 @@ export class WindowButton extends St.Button {
 
         this._syncIcon();
         this._syncTitle();
-        this._syncFocused();
+        this._syncFocused({animate: false});
 
         this.connect('notify::hover', () => this._onHoverChanged());
         this.connect('clicked', () => this._onClicked());
@@ -126,6 +131,22 @@ export class WindowButton extends St.Button {
     }
 
     /**
+     * Width of the item with the title viewport collapsed.
+     *
+     * @returns {number} compact width in logical pixels
+     */
+    get compactWidth() {
+        try {
+            const node = this.get_theme_node();
+            return this._iconSize + node.get_horizontal_padding() +
+                node.get_border_width(St.Side.LEFT) +
+                node.get_border_width(St.Side.RIGHT);
+        } catch (error) {
+            return 0;
+        }
+    }
+
+    /**
      * Width of the focused pill computed from its fixed composition.
      *
      * Preferred-width caches can still hold the compact width for a button
@@ -135,16 +156,8 @@ export class WindowButton extends St.Button {
      * @returns {number} expanded width in logical pixels
      */
     get expandedWidth() {
-        try {
-            const node = this.get_theme_node();
-            const padding = node.get_horizontal_padding();
-            const border = node.get_border_width(St.Side.LEFT) +
-                node.get_border_width(St.Side.RIGHT);
-            return this._iconSize + ICON_TITLE_SPACING +
-                this._marquee.viewportWidth + padding + border;
-        } catch (error) {
-            return 0;
-        }
+        return this.compactWidth + ICON_TITLE_SPACING +
+            this._marquee.viewportWidth;
     }
 
     /** @returns {St.Label | null} visible tooltip actor */
@@ -211,7 +224,89 @@ export class WindowButton extends St.Button {
         this._tooltip = null;
     }
 
+    /**
+     * Animate a newly opened window into the taskbar.
+     *
+     * The icon grows first; if this window is focused, its pill expands only
+     * after the icon has appeared.
+     */
+    animateOpen() {
+        this._resetAnimations();
+        this._beginAnimation();
+        const openGeneration = ++this._pillGeneration;
+        this.set_pivot_point(0.5, 0.5);
+        this.opacity = 0;
+        this.set_scale(0.6, 0.6);
+
+        if (this._marquee.visible) {
+            this._marquee.remove_transition('width');
+            this._marquee.setScrollingEnabled(false);
+            this._marquee.width = 0;
+        }
+
+        this.ease({
+            opacity: 255,
+            scale_x: 1,
+            scale_y: 1,
+            duration: ANIMATION.OPEN_MS,
+            mode: EASING,
+            onComplete: () => {
+                if (openGeneration === this._pillGeneration &&
+                    this._entry.focused) {
+                    const generation = ++this._pillGeneration;
+                    this._animatePill(true, generation, true, {reset: false});
+                }
+                this._endAnimation();
+            },
+        });
+    }
+
+    /**
+     * Animate a closing window: retract the pill, then shrink the icon.
+     *
+     * @param {Function} [onComplete] - called when the shrink finishes
+     */
+    animateClose(onComplete = null) {
+        this._resetAnimations();
+        this._beginAnimation();
+        const generation = ++this._pillGeneration;
+        this._marquee.setScrollingEnabled(false);
+        this._marquee.remove_transition('width');
+        this.set_pivot_point(0.5, 0.5);
+
+        const shrink = () => {
+            this.ease({
+                opacity: 0,
+                scale_x: 0.5,
+                scale_y: 0.5,
+                duration: ANIMATION.CLOSE_MS,
+                mode: EASING_IN,
+                onComplete: () => {
+                    this._endAnimation();
+                    onComplete?.();
+                },
+            });
+        };
+
+        if (this._marquee.visible && this._marquee.width > 0) {
+            this._marquee.ease({
+                width: 0,
+                duration: ANIMATION.PILL_RETRACT_MS,
+                mode: EASING,
+                onComplete: () => {
+                    if (generation !== this._pillGeneration)
+                        return;
+                    this._marquee.hide();
+                    shrink();
+                },
+            });
+        } else {
+            shrink();
+        }
+    }
+
     destroy() {
+        this.remove_all_transitions();
         if (this._dragging) {
             this._dragging = false;
             this.emit('drag-cancel');
@@ -222,6 +317,7 @@ export class WindowButton extends St.Button {
             this._tooltip = null;
         }
         if (this._marquee) {
+            this._marquee.remove_all_transitions();
             this._marquee.destroy();
             this._marquee = null;
         }
@@ -343,20 +439,91 @@ export class WindowButton extends St.Button {
         this._tooltip.set_position(Math.round(x), Math.round(y));
     }
 
-    _syncFocused() {
+    _syncFocused({animate = true} = {}) {
         const focused = this._entry.focused;
+        const generation = ++this._pillGeneration;
 
         if (focused) {
             this.add_style_pseudo_class('checked');
             this.add_style_class_name('gnome-minitaskbar-pill');
-        } else {
-            this.remove_style_pseudo_class('checked');
-            this.remove_style_class_name('gnome-minitaskbar-pill');
+            this._contentSpacer.show();
+            this._marquee.show();
         }
 
-        this._marquee.visible = focused;
-        this._contentSpacer.visible = focused;
-        this._marquee.setScrollingEnabled(focused);
+        this._animatePill(animate, generation, focused);
+    }
+
+    _animatePill(animate, generation, focused, {reset = true} = {}) {
+        if (reset)
+            this._resetAnimations();
+
+        this._marquee.setScrollingEnabled(false);
+        this._marquee.remove_transition('width');
+
+        // An item hidden in overflow has no running frame updates; animating it
+        // would leave the animation pending forever and block redistribution.
+        if (!this.visible)
+            animate = false;
+
+        if (!animate) {
+            this._marquee.width = focused ? this._marquee.viewportWidth : 0;
+            if (focused)
+                this._marquee.setScrollingEnabled(true);
+            else
+                this._finishRetract(generation);
+            return;
+        }
+
+        this._beginAnimation();
+        this._marquee.ease({
+            width: focused ? this._marquee.viewportWidth : 0,
+            duration: focused
+                ? ANIMATION.PILL_EXPAND_MS
+                : ANIMATION.PILL_RETRACT_MS,
+            mode: EASING,
+            onComplete: () => {
+                if (generation === this._pillGeneration) {
+                    if (focused)
+                        this._marquee.setScrollingEnabled(true);
+                    else
+                        this._finishRetract(generation);
+                }
+                this._endAnimation();
+            },
+        });
+    }
+
+    _finishRetract(generation) {
+        if (generation !== this._pillGeneration || this._entry.focused)
+            return;
+
+        this._marquee.hide();
+        this._contentSpacer.hide();
+        this.remove_style_pseudo_class('checked');
+        this.remove_style_class_name('gnome-minitaskbar-pill');
+    }
+
+    _beginAnimation() {
+        this._animationCount++;
+        if (this._animationCount === 1)
+            this.emit('animation-started');
+    }
+
+    _endAnimation() {
+        if (this._animationCount === 0)
+            return;
+
+        this._animationCount--;
+        if (this._animationCount === 0)
+            this.emit('animation-settled');
+    }
+
+    _resetAnimations() {
+        if (this._animationCount === 0)
+            return;
+
+        this._animationCount = 0;
+        this.emit('animation-settled');
     }
 
     _syncTitle() {

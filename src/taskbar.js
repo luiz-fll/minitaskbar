@@ -6,6 +6,7 @@ import St from 'gi://St';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {ANIMATION, EASING} from './animations.js';
 import {OverflowMenu} from './overflowMenu.js';
 import {WindowButton} from './windowButton.js';
 import {WindowContextMenu} from './windowContextMenu.js';
@@ -42,10 +43,15 @@ export class Taskbar extends St.BoxLayout {
         this._panelSignalRecords = [];
         this._buttonsById = new Map();
         this._newWindowIds = new Set();
+        this._closingButtons = new Set();
+        this._animationIds = new Set();
+        this._layoutPending = false;
         this._contextMenu = null;
         this._dragState = null;
         this._overflowButton = null;
         this._overflowMenu = null;
+        this._overflowNeeded = false;
+        this._overflowGeneration = 0;
         this._layoutSourceId = 0;
         this._availableWidth = -1;
         this._iconSize = iconSize;
@@ -136,9 +142,7 @@ export class Taskbar extends St.BoxLayout {
      * @returns {St.Button | null} overflow button while it is shown
      */
     get overflowButton() {
-        return this._overflowButton?.get_parent() === this
-            ? this._overflowButton
-            : null;
+        return this._overflowNeeded ? this._overflowButton : null;
     }
 
     /** @returns {OverflowMenu | null} overflow menu */
@@ -153,6 +157,11 @@ export class Taskbar extends St.BoxLayout {
 
         return this._order.entries.filter(entry =>
             this._buttonsById.get(entry.id)?.visible === false);
+    }
+
+    /** @returns {number} buttons currently animating their close */
+    get closingCount() {
+        return this._closingButtons.size;
     }
 
     destroy() {
@@ -199,8 +208,16 @@ export class Taskbar extends St.BoxLayout {
         this._tracker = null;
         this._order = null;
 
+        this._animationIds.clear();
+        this._layoutPending = false;
         this._cancelDrag({revert: false});
         this._destroyContextMenu();
+
+        for (const button of this._closingButtons) {
+            button.remove_all_transitions();
+            button.destroy();
+        }
+        this._closingButtons.clear();
 
         if (this._overflowMenu) {
             this._overflowMenu.destroy();
@@ -218,7 +235,7 @@ export class Taskbar extends St.BoxLayout {
         super.destroy();
     }
 
-    _addButton(entry) {
+    _addButton(entry, {animate = false} = {}) {
         if (this._buttonsById.has(entry.id))
             return;
 
@@ -230,17 +247,26 @@ export class Taskbar extends St.BoxLayout {
             this._onDragUpdate(button, stageX));
         button.connect('drag-end', () => this._onDragEnd(button));
         button.connect('drag-cancel', () => this._onDragCancel(button));
+        button.connect('animation-started', () =>
+            this._animationIds.add(button.entryId));
+        button.connect('animation-settled', () =>
+            this._onAnimationSettled(button.entryId));
         this._buttonsById.set(entry.id, button);
         this.add_child(button);
+
+        if (animate)
+            button.animateOpen();
     }
 
     _onWindowAdded(entry) {
         if (!this.active || !entry)
             return;
 
+        const previous = this._captureVisualPositions();
         this._newWindowIds.add(entry.id);
-        this._addButton(entry);
+        this._addButton(entry, {animate: true});
         this._syncChildOrder();
+        this._animateToLayout(previous);
         this._queueLayoutUpdate();
     }
 
@@ -249,10 +275,13 @@ export class Taskbar extends St.BoxLayout {
             return;
 
         this._newWindowIds.delete(entry.id);
+        this._animationIds.delete(entry.id);
 
         const button = this._buttonsById.get(entry.id);
         if (!button)
             return;
+
+        const previous = this._captureVisualPositions();
 
         if (this._dragState?.button === button)
             this._cancelDrag({revert: false});
@@ -261,13 +290,19 @@ export class Taskbar extends St.BoxLayout {
             this._destroyContextMenu();
 
         this._buttonsById.delete(entry.id);
-        button.destroy();
+        if (button.visible)
+            this._startClosingAnimation(button);
+        else
+            button.destroy();
         this._syncChildOrder();
+        this._animateToLayout(previous);
         this._queueLayoutUpdate();
     }
 
     _onOrderChanged() {
+        const previous = this._captureVisualPositions();
         this._syncChildOrder();
+        this._animateToLayout(previous);
         this._queueLayoutUpdate();
     }
 
@@ -296,13 +331,14 @@ export class Taskbar extends St.BoxLayout {
         this._buttonsById.get(entry.id)?.update(property);
         this._overflowMenu?.updateEntry(entry, property);
 
+
         if (property === 'focused' && entry.focused) {
             // A window opened while the taskbar is overflowed takes the first
             // position once it receives focus, so it is immediately visible
             // instead of being buried in the overflow suffix.
             if (this._newWindowIds.has(entry.id)) {
                 this._newWindowIds.delete(entry.id);
-                if (this._overflowButton?.get_parent() === this) {
+                if (this._overflowNeeded) {
                     try {
                         this._order.moveToFront(entry.id);
                     } catch (error) {
@@ -317,6 +353,43 @@ export class Taskbar extends St.BoxLayout {
         }
     }
 
+    _startClosingAnimation(button) {
+        let x = 0;
+        let y = 0;
+        let width = button.width;
+        let height = button.height;
+
+        try {
+            [x, y] = button.get_transformed_position();
+            [width, height] = button.get_transformed_size();
+        } catch (error) {
+            // Use the last known geometry.
+        }
+
+        const parent = button.get_parent();
+        if (parent)
+            parent.remove_child(button);
+
+        if (!Number.isFinite(x))
+            x = 0;
+        if (!Number.isFinite(y))
+            y = 0;
+        if (!Number.isFinite(width) || width <= 0)
+            width = Math.max(1, this._itemWidth(button));
+        if (!Number.isFinite(height) || height <= 0)
+            height = Math.max(1, button.get_preferred_height(width)[1]);
+
+        Main.uiGroup.add_child(button);
+        button.set_position(Math.round(x), Math.round(y));
+        button.set_size(width, height);
+
+        this._closingButtons.add(button);
+        button.animateClose(() => {
+            this._closingButtons.delete(button);
+            button.destroy();
+        });
+    }
+
     _onDragBegin(button) {
         if (!this.active || !button)
             return;
@@ -324,13 +397,42 @@ export class Taskbar extends St.BoxLayout {
         if (this._dragState)
             this._cancelDrag();
 
+        if (this._contextMenu)
+            this._destroyContextMenu();
+
         const id = button.entryId;
         const originalIndex = this._order.indexOf(id);
-        if (originalIndex < 0)
+        if (originalIndex < 0 || !button.visible)
             return;
 
-        this._dragState = {button, id, originalIndex};
+        let pointerX = 0;
+        try {
+            [pointerX] = global.get_pointer();
+        } catch (error) {
+            pointerX = 0;
+        }
+
+        let buttonX = 0;
+        let buttonWidth = 0;
+        try {
+            [buttonX] = button.get_transformed_position();
+            [buttonWidth] = button.get_transformed_size();
+        } catch (error) {
+            // Use zero geometry; the first update re-anchors.
+        }
+
+        this._dragState = {
+            button,
+            id,
+            originalIndex,
+            grabOffset: pointerX - (buttonX + buttonWidth / 2),
+            visibleIds: this.buttons
+                .filter(item => item.visible)
+                .map(item => item.entryId),
+        };
+
         button.add_style_class_name('gnome-minitaskbar-dragging');
+        button.cursor_type = Clutter.CursorType.GRABBING;
     }
 
     _onDragUpdate(button, stageX) {
@@ -338,10 +440,29 @@ export class Taskbar extends St.BoxLayout {
         if (!state || state.button !== button || !Number.isFinite(stageX))
             return;
 
-        const targetIndex = this._getDragTargetIndex(state.id, stageX);
+        const targetIndex = this._getDragTargetIndex(
+            state.id, stageX, state.visibleIds);
         const currentIndex = this._order.indexOf(state.id);
         if (targetIndex >= 0 && targetIndex !== currentIndex)
             this._order.moveToIndex(state.id, targetIndex);
+
+        this._followPointer(button, stageX);
+    }
+
+    _followPointer(button, stageX) {
+        const state = this._dragState;
+        if (!state)
+            return;
+
+        try {
+            const [x] = button.get_transformed_position();
+            const [width] = button.get_transformed_size();
+            const baseCenter = x + width / 2 - button.translation_x;
+            const desiredCenter = stageX - state.grabOffset;
+            button.translation_x = desiredCenter - baseCenter;
+        } catch (error) {
+            // Ignore geometry changes during teardown.
+        }
     }
 
     _onDragEnd(button) {
@@ -349,6 +470,7 @@ export class Taskbar extends St.BoxLayout {
             return;
 
         this._clearDragState();
+        this._resumeAfterDrag();
     }
 
     _onDragCancel(button) {
@@ -356,6 +478,7 @@ export class Taskbar extends St.BoxLayout {
             return;
 
         this._cancelDrag();
+        this._resumeAfterDrag();
     }
 
     _cancelDrag({revert = true} = {}) {
@@ -382,6 +505,21 @@ export class Taskbar extends St.BoxLayout {
 
         this._dragState = null;
         state.button.remove_style_class_name('gnome-minitaskbar-dragging');
+
+        try {
+            state.button.cursor_type = Clutter.CursorType.INHERIT;
+            state.button.translation_x = 0;
+        } catch (error) {
+            // The button may already be destroyed.
+        }
+    }
+
+    _resumeAfterDrag() {
+        if (!this._layoutPending)
+            return;
+
+        this._layoutPending = false;
+        this._queueLayoutUpdate();
     }
 
     /**
@@ -389,16 +527,23 @@ export class Taskbar extends St.BoxLayout {
      * insert it. WindowOrder.moveToIndex() has the same remove-then-insert
      * semantics, so the value is used directly.
      *
+     * Only items that were visible when the drag started participate, so a
+     * drag can never move windows between the taskbar and overflow.
+     *
      * @param {number} draggedId - id being dragged
      * @param {number} stageX - pointer position in stage coordinates
+     * @param {number[] | null} visibleIds - ids frozen at drag start
      * @returns {number} target index, or -1 if nothing is rendered
      */
-    _getDragTargetIndex(draggedId, stageX) {
+    _getDragTargetIndex(draggedId, stageX, visibleIds = null) {
+        const allowed = visibleIds ? new Set(visibleIds) : null;
         let targetIndex = 0;
         let found = false;
 
         for (const entry of this._order.entries) {
             if (entry.id === draggedId)
+                continue;
+            if (allowed && !allowed.has(entry.id))
                 continue;
 
             const button = this._buttonsById.get(entry.id);
@@ -426,15 +571,111 @@ export class Taskbar extends St.BoxLayout {
             if (!button || this.get_child_at_index(index) === button)
                 continue;
 
-            if (button.get_parent() === this)
-                this.remove_child(button);
-            this.insert_child_at_index(button, index);
+            // Reorder in place instead of remove/insert: the latter can
+            // cancel an active pan gesture when the dragged actor is moved.
+            this.set_child_at_index(button, index);
         }
 
         // The overflow button is always the last child; hidden window items
         // still occupy their index positions.
         if (this._overflowButton?.get_parent() === this)
             this.set_child_above_sibling(this._overflowButton, null);
+    }
+
+    /**
+     * Current on-screen X position of every visible item, used as the FLIP
+     * starting point before a layout change.
+     *
+     * @returns {Map<number, number>} window id to stage X
+     */
+    _captureVisualPositions() {
+        const positions = new Map();
+
+        for (const [id, button] of this._buttonsById) {
+            if (!button.visible)
+                continue;
+
+            try {
+                const [x] = button.get_transformed_position();
+                if (Number.isFinite(x))
+                    positions.set(id, x);
+            } catch (error) {
+                // A button without allocation cannot be animated.
+            }
+        }
+
+        return positions;
+    }
+
+    /**
+     * Target X position of every visible item according to the current order.
+     *
+     * @returns {Map<number, number>} window id to stage X
+     */
+    _computeLayout() {
+        const layout = new Map();
+        if (!this._order)
+            return layout;
+
+        let x = 0;
+        try {
+            [x] = this.get_transformed_position();
+        } catch (error) {
+            x = 0;
+        }
+
+        const spacing = this._getSpacing();
+        for (const entry of this._order.entries) {
+            const button = this._buttonsById.get(entry.id);
+            if (!button || !button.visible)
+                continue;
+
+            layout.set(entry.id, x);
+            const width = Number.isFinite(button.width)
+                ? button.width
+                : this._itemWidth(button);
+            x += width + spacing;
+        }
+
+        return layout;
+    }
+
+    /**
+     * Animate every item that moved from its previous visual position to the
+     * target position of the new layout.
+     *
+     * @param {Map<number, number>} previous - positions before the change
+     */
+    _animateToLayout(previous) {
+        if (!this.active)
+            return;
+
+        const target = this._computeLayout();
+
+        for (const [id, oldX] of previous) {
+            if (id === this._dragState?.id)
+                continue;
+
+            const newX = target.get(id);
+            const button = this._buttonsById.get(id);
+            if (newX === undefined || !button || !button.visible)
+                continue;
+
+            const delta = oldX - newX;
+            button.remove_transition('translation-x');
+
+            if (!Number.isFinite(delta) || Math.abs(delta) < 1) {
+                button.translation_x = 0;
+                continue;
+            }
+
+            button.translation_x = delta;
+            button.ease({
+                translation_x: 0,
+                duration: ANIMATION.MOVE_MS,
+                mode: EASING,
+            });
+        }
     }
 
     _connectPanelGeometrySignals() {
@@ -467,12 +708,37 @@ export class Taskbar extends St.BoxLayout {
         if (this._layoutSourceId || !this.active)
             return;
 
+        // Do not redistribute while items are animating or being dragged:
+        // doing so mid-animation causes items to jump between the taskbar and
+        // overflow and stacks new transitions on top of running ones.
+        if (this._animationIds.size > 0 || this._dragState) {
+            this._layoutPending = true;
+            return;
+        }
+
         this._layoutSourceId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._layoutSourceId = 0;
-            if (this.active)
-                this._updateDistribution();
+            if (!this.active)
+                return GLib.SOURCE_REMOVE;
+
+            if (this._animationIds.size > 0 || this._dragState) {
+                this._layoutPending = true;
+                return GLib.SOURCE_REMOVE;
+            }
+
+            this._updateDistribution();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    _onAnimationSettled(id) {
+        this._animationIds.delete(id);
+
+        if (this._animationIds.size === 0 && !this._dragState &&
+            this._layoutPending) {
+            this._layoutPending = false;
+            this._queueLayoutUpdate();
+        }
     }
 
     /**
@@ -556,14 +822,17 @@ export class Taskbar extends St.BoxLayout {
         if (!this.active || !this._order)
             return;
 
+
+        const previous = this._captureVisualPositions();
         const available = this._getAvailableWidth();
         this._availableWidth = available;
         const buttons = this.buttons;
 
         if (buttons.length === 0 || available <= 0) {
             for (const button of buttons)
-                button.show();
+                this._setItemVisible(button, true);
             this._hideOverflowButton();
+            this._animateToLayout(previous);
             return;
         }
 
@@ -572,8 +841,9 @@ export class Taskbar extends St.BoxLayout {
 
         if (total <= available) {
             for (const button of buttons)
-                button.show();
+                this._setItemVisible(button, true);
             this._hideOverflowButton();
+            this._animateToLayout(previous);
             return;
         }
 
@@ -623,18 +893,49 @@ export class Taskbar extends St.BoxLayout {
             }
         }
 
-        for (let index = 0; index < buttons.length; index++) {
-            if (index < visibleCount)
-                buttons[index].show();
-            else
-                buttons[index].hide();
-        }
+        for (let index = 0; index < buttons.length; index++)
+            this._setItemVisible(buttons[index], index < visibleCount);
 
-        this._overflowButton.show();
+        this._animateToLayout(previous);
         this._syncOverflowMenu();
     }
 
+    _setItemVisible(button, visible) {
+        if (visible) {
+            if (button.visible)
+                return;
+
+            button.remove_transition('scale-x');
+            button.remove_transition('scale-y');
+            button.set({scale_x: 1, scale_y: 1, translation_x: 0});
+            button.opacity = 0;
+            button.show();
+            button.ease({
+                opacity: 255,
+                duration: ANIMATION.OVERFLOW_MS,
+                mode: EASING,
+            });
+        } else {
+            if (!button.visible)
+                return;
+
+            // Normalize any interrupted grow/pill animation so a button
+            // returning from overflow never keeps a partial scale.
+            button.remove_all_transitions();
+            button.set({
+                opacity: 255,
+                scale_x: 1,
+                scale_y: 1,
+                translation_x: 0,
+            });
+            button.hide();
+        }
+    }
+
     _ensureOverflowButton() {
+        this._overflowNeeded = true;
+        this._overflowGeneration++;
+
         if (!this._overflowButton) {
             this._overflowButton = new St.Button({
                 name: 'gnome-minitaskbar-overflow',
@@ -663,8 +964,12 @@ export class Taskbar extends St.BoxLayout {
                 });
         }
 
-        if (this._overflowButton.get_parent() !== this)
+        if (this._overflowButton.get_parent() !== this) {
             this.add_child(this._overflowButton);
+            this._overflowButton.set_pivot_point(0.5, 0.5);
+            this._overflowButton.opacity = 0;
+            this._overflowButton.set_scale(0.8, 0.8);
+        }
 
         if (!this._overflowMenu) {
             this._overflowMenu = new OverflowMenu(this._overflowButton, {
@@ -673,15 +978,52 @@ export class Taskbar extends St.BoxLayout {
             });
         }
 
+        this._overflowButton.remove_transition('opacity');
+        this._overflowButton.remove_transition('scale-x');
+        this._overflowButton.remove_transition('scale-y');
+        this._overflowButton.ease({
+            opacity: 255,
+            scale_x: 1,
+            scale_y: 1,
+            duration: ANIMATION.OVERFLOW_MS,
+            mode: EASING,
+        });
+
         this.set_child_above_sibling(this._overflowButton, null);
     }
 
     _hideOverflowButton() {
-        this._overflowMenu?.close();
-        this._overflowMenu?.sync([]);
+        const wasNeeded = this._overflowNeeded;
+        this._overflowNeeded = false;
 
-        if (this._overflowButton?.get_parent() === this)
-            this.remove_child(this._overflowButton);
+        if (wasNeeded) {
+            this._overflowMenu?.close();
+            this._overflowMenu?.sync([]);
+        }
+
+        const button = this._overflowButton;
+        if (!button || button.get_parent() !== this)
+            return;
+
+        const generation = ++this._overflowGeneration;
+        button.remove_transition('opacity');
+        button.remove_transition('scale-x');
+        button.remove_transition('scale-y');
+        button.ease({
+            opacity: 0,
+            scale_x: 0.8,
+            scale_y: 0.8,
+            duration: ANIMATION.OVERFLOW_MS,
+            mode: EASING,
+            onComplete: () => {
+                if (generation !== this._overflowGeneration ||
+                    this._overflowNeeded) {
+                    return;
+                }
+                if (button.get_parent() === this)
+                    this.remove_child(button);
+            },
+        });
     }
 
     _syncOverflowMenu() {
@@ -710,15 +1052,15 @@ export class Taskbar extends St.BoxLayout {
      * @returns {number} width in logical pixels
      */
     _itemWidth(button) {
-        const preferred = this._preferredWidth(button);
-        if (!button.entry.focused)
-            return preferred;
-
-        try {
-            return Math.max(preferred, button.expandedWidth);
-        } catch (error) {
-            return preferred;
+        if (button.entry.focused) {
+            return Math.max(
+                this._preferredWidth(button), button.expandedWidth);
         }
+
+        // Non-focused items always settle back to the compact width. Using
+        // that target instead of a mid-retraction allocation keeps the
+        // distribution stable while the pill animates.
+        return button.compactWidth;
     }
 
     _sumWidths(buttons, spacing) {

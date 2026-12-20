@@ -1,3 +1,4 @@
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -207,16 +208,60 @@ async function runScenario() {
     assertConsistent(taskbar, order, 'initial overflow');
 
     // ---------------------------------------------------------------------
+    // Dragging only rearranges visible items: overflow is frozen
+    // ---------------------------------------------------------------------
+    const dragButton = taskbar.buttons.find(button => button.visible);
+    assert(dragButton, 'test requires a visible button to drag');
+    const overflowIdsBeforeDrag = taskbar.overflowEntries
+        .map(entry => entry.id).join(',');
+    const visibleCountBeforeDrag = taskbar.buttons
+        .filter(button => button.visible).length;
+
+    dragButton.emit('drag-begin');
+    await Scripting.waitLeisure();
+    assert(dragButton.cursor_type === Clutter.CursorType.GRABBING,
+        'drag begin must show a grabbing cursor');
+
+    const lastOther = taskbar.buttons
+        .filter(button => button.visible && button !== dragButton)
+        .at(-1);
+    assert(lastOther, 'test requires another visible button');
+    const [lastX] = lastOther.get_transformed_position();
+    const [lastWidth] = lastOther.get_transformed_size();
+
+    dragButton.emit('drag-update', lastX + lastWidth);
+    await Scripting.sleep(100);
+    await Scripting.waitLeisure();
+
+    assert(taskbar.overflowEntries.map(entry => entry.id).join(',') ===
+        overflowIdsBeforeDrag,
+    'dragging must not move windows between the taskbar and overflow');
+    assert(taskbar.buttons.filter(button => button.visible).length ===
+        visibleCountBeforeDrag,
+    'dragging must not change the visible item count');
+    assert(Math.abs(dragButton.translation_x) > 0,
+        'dragged item must follow the pointer');
+
+    dragButton.emit('drag-end');
+    await Scripting.waitLeisure();
+    assert(dragButton.cursor_type !== Clutter.CursorType.GRABBING,
+        'drag end must restore the cursor');
+    assertConsistent(taskbar, order, 'after drag');
+
+    // ---------------------------------------------------------------------
     // Windows return to the taskbar when space becomes available
     // ---------------------------------------------------------------------
-    const overflowBefore = taskbar.overflowEntries.length;
-    const closingEntry = order.entries[order.entries.length - 1];
-    closingEntry.window.delete(global.get_current_time());
-    await waitFor(() => tracker.getEntryById(closingEntry.id) === null,
-        'window removed from tracker');
-    await waitFor(() =>
-        taskbar.overflowEntries.length < overflowBefore,
-    'overflow item returns to the taskbar when width is freed');
+    const returningId = taskbar.overflowEntries[0].id;
+    const visibleVictim = taskbar.buttons.find(
+        button => button.visible && !button.entry.focused);
+    assert(visibleVictim,
+        'test requires a visible non-focused window to close');
+
+    visibleVictim.entry.window.delete(global.get_current_time());
+    await waitFor(() => tracker.getEntryById(visibleVictim.entryId) === null,
+        'visible window removed from tracker');
+    await waitFor(() => taskbar.getButtonById(returningId)?.visible,
+        'overflow entry returns to the taskbar when visible width is freed');
     assertConsistent(taskbar, order, 'after overflow return');
 
     // ---------------------------------------------------------------------
@@ -288,6 +333,7 @@ async function runScenario() {
     const newcomer = await waitForWindowByTitle('Phase8 Newcomer');
     const newcomerEntry = await waitFor(() => tracker.getEntry(newcomer),
         'newcomer tracked');
+
     await waitFor(() => order.entries[0].id === newcomerEntry.id,
         'new focused window comes first while overflowed');
     await waitFor(() => taskbar.getButtonById(newcomerEntry.id)?.visible,

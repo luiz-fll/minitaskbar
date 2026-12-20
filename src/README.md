@@ -39,5 +39,8 @@ and the overflow button. See `docs/TASKBAR_RENDERING.md`.
 Phase 8 extends `Taskbar` and `WindowButton` with dynamic pill expansion,
 focused-window priority, persistent leftward reordering, and geometry-driven
 layout recalculation. See `docs/TASKBAR_RENDERING.md`.
+Phase 9 adds `animations.js` (shared timings/easing) and extends `WindowButton`
+and `Taskbar` with animated pill, open/close, displacement, and overflow
+transitions. See `docs/TASKBAR_RENDERING.md`.
 Pack the project with `--extra-source=src` so GNOME Shell can import these
 modules.

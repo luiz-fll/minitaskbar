@@ -106,8 +106,9 @@ title viewport. Inactive items show only the icon.
   the theme's `:checked` state.
 - The pill currently expands to the right of its icon. Choosing leftward
   expansion and the panel-space calculation is Phase 8.
-- Expansion/retraction is currently instantaneous. Coordinated pill animation
-  is Phase 9.
+- Expansion/retraction animates the title viewport width; the icon grows when
+  the window opens and shrinks when it closes. Durations and easing live in
+  `src/animations.js`.
 - The title viewport uses `clip_to_allocation`, so text can never escape it.
 - The title is single-line: newlines in a window title are replaced by spaces.
 
@@ -236,19 +237,21 @@ delivery itself is the only part not automated headlessly.
 `Taskbar` owns the drag state and keeps `WindowOrder` authoritative throughout
 the gesture:
 
-- On `drag-begin`, it records the dragged id and its original index.
-- On `drag-update`, it compares the pointer's stage X coordinate with the
-  horizontal center of every other rendered button and derives the target index
-  in the sequence without the dragged item. `WindowOrder.moveToIndex()` has the
-  same remove-then-insert semantics, so the target is applied directly. The
-  model updates continuously during the drag and the taskbar actor order is
-  reconciled from it, so there is never a separate visual ordering.
-- On `drag-end`, the current order is kept.
-- On `drag-cancel`, the dragged item is moved back to its original index, which
-  restores the exact pre-drag sequence.
-- If the dragged window disappears or the extension is disabled, drag state is
-  cleared without touching destroyed actors. A click emitted at the end of a
-  drag is suppressed.
+- On `drag-begin`, it records the dragged id, its original index, the pointer
+  grab offset, and the set of visible item ids, and sets a grabbing cursor.
+- On `drag-update`, it compares the pointer's stage X coordinate only with the
+  items that were visible when the drag started, so the target index is always
+  inside the visible taskbar prefix. `WindowOrder.moveToIndex()` is applied
+  when the target changes. The dragged item is translated to follow the
+  pointer while the other items animate into their new slots; it is excluded
+  from those displacement animations.
+- Overflow redistribution is suspended for the entire drag. Windows can never
+  move between the taskbar and the overflow menu while an item is held.
+- Child reordering uses `set_child_at_index()` rather than remove/insert, so
+  the active pan gesture is not cancelled by moving the dragged actor.
+- On `drag-end`, the current order is kept. On `drag-cancel`, the item is moved
+  back to its original index, restoring the exact pre-drag sequence. Both
+  restore the cursor and resume overflow redistribution.
 
 The dragging item receives the `gnome-minitaskbar-dragging` style hint.
 
@@ -346,6 +349,38 @@ The menu is live, not a snapshot: `Taskbar` calls `OverflowMenu.sync()` after
 every order or distribution change, and the menu reorders its items to match the
 authoritative sequence. It never keeps an independent order.
 
+## Animations
+
+Durations and easing are centralized in `src/animations.js`.
+
+- **Pill expansion/retraction** eases the title viewport width between 0 and
+  its fixed width. Marquee scrolling is enabled only after expansion completes
+  and stops immediately when retraction starts. A generation counter
+  invalidates callbacks from superseded transitions, so rapid focus changes
+  converge on the final state without stale callbacks.
+- **Opening** scales and fades a new item in (0.6 → 1). If it is focused, the
+  pill expands only after the icon growth completes.
+- **Closing** detaches a visible item into `Main.uiGroup` at its last stage
+  position, retracts its pill, then scales/fades it out before destroying it.
+  Items already hidden in overflow are destroyed directly.
+- **Displacement** is FLIP-style: the pre-change visual X position of every
+  visible item is compared with the target layout computed from the
+  authoritative order, and the difference is eased back to zero with a
+  translation transition. This covers reordering, window closure, overflow
+  entry/return, and manual moves.
+- **Overflow button** transitions scale/opacity on appearance and removal. The
+  overflow menu keeps its own row-collapse animation.
+- `WindowButton.destroy()` and `Taskbar.destroy()` remove all transitions and
+  destroy in-flight closing actors, so no animation callback can reference a
+  destroyed actor.
+- Overflow redistribution is deferred while any pill/open/close animation is
+  running or while a drag is active, then resumed when the last one settles.
+  This prevents intermediate allocations from moving items between the taskbar
+  and overflow or stacking new transitions on running ones.
+- Items hidden in overflow settle their pill state synchronously instead of
+  animating, because hidden actors receive no frame updates and would
+  otherwise leave a pending animation forever.
+
 ## Application and title updates
 
 - `window-changed(entry, "app")` recreates the icon actor. `Shell.App` icon
@@ -359,8 +394,9 @@ authoritative sequence. It never keeps an independent order.
 ## Tests
 
 `tests/automation/phase4.js`, `tests/automation/phase5.js`,
-`tests/automation/phase6.js`, `tests/automation/phase7.js`, and
-`tests/automation/phase8.js` run in the isolated headless shell:
+`tests/automation/phase6.js`, `tests/automation/phase7.js`,
+`tests/automation/phase8.js`, and `tests/automation/phase9.js` run in the
+isolated headless shell:
 
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
@@ -379,6 +415,9 @@ gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
     --extension dist/gnome-minitaskbar@local.shell-extension.zip \
     tests/automation/phase8.js
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase9.js
 ```
 
 Phase 4 coverage:
@@ -446,8 +485,11 @@ Phase 7 coverage:
 
 Phase 8 coverage:
 
-- an overflow item returning to the taskbar as soon as a window closes and
-  width is freed;
+- an overflow item returning to the taskbar as soon as a visible window
+  closes and width is freed;
+- dragging with overflow present: grabbing cursor, pointer-following
+  translation, frozen overflow membership and visible count, cursor restored
+  on release;
 - leftward expansion of an overflowed focused window: exactly one persistent
   displacement, the focused item moving forward, and displaced entries keeping
   their relative order behind the rest;
@@ -456,6 +498,24 @@ Phase 8 coverage:
 - three repeated focus changes while overflow is present, each keeping the
   focused item visible and the model/actor/overflow consistent;
 - manual reordering recalculating the layout and actor order.
+
+Phase 9 coverage:
+
+- pill expansion observed as a width transition and completing at the fixed width;
+- pill retraction starting from an expanded width, ending at zero, and removing
+  the pill style;
+- six rapid focus changes converging to exactly one expanded pill with no
+  lingering width transitions;
+- new-window icon growth observed at creation, completing at full scale and
+  opacity, followed by pill expansion when focused;
+- closing an inactive window: overlay reparented to `Main.uiGroup`, tracked in
+  the closing set, destroyed after its animation, with bookkeeping cleared;
+- reorder displacement observed as a translation transition that settles to
+  zero;
+- overflow button appearing with its transition complete, then fading out and
+  being removed after a mass window closure;
+- teardown during an active pill animation leaving no closing animations or
+  taskbar actors behind.
 
 ## Known limitations
 
@@ -466,13 +526,19 @@ Phase 8 coverage:
 - Actual pointer clicks, right-clicks, and drags cannot be synthesized either.
   The button's `clicked`, `context-menu-requested`, and drag signals are
   emitted directly, exercising the same handlers that the pointer gestures
-  reach; the event-delivery layer itself is not automated.
+  reach; the event-delivery layer itself is not automated. Drag behavior
+  verified this way includes frozen overflow membership, pointer-follow
+  translation, grabbing cursor state, and cancellation.
+- Animation smoothness, easing appearance, and frame pacing cannot be judged in
+  the headless environment. The automated tests assert transitions exist,
+  sequences complete, rapid changes converge, and final state is consistent;
+  visual inspection is done interactively with the Devkit.
+- Items moving into overflow are hidden immediately; the displacement of the
+  remaining items and the overflow button transition are animated.
 - Destroying animated taskbar actors can produce non-fatal `St`/`Clutter`
   allocation criticals from the shell during teardown. They are a teardown race
   in the shell's layout queue, produce no JavaScript errors, and do not affect
   taskbar function. This is documented rather than worked around.
-- No overflow menu, leftward expansion, or coordinated animations are
-  implemented yet; those are later phases.
 - Drag target calculation assumes a left-to-right taskbar layout; RTL panel
   layout is not handled yet.
 - Panel/monitor geometry changes are wired to the layout through allocation

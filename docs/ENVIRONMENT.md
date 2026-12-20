@@ -130,6 +130,13 @@ for a front pill, a newly focused window coming first while overflowed, repeated
 focus changes while overflow is present, and manual reordering recalculating the
 layout. See `docs/TASKBAR_RENDERING.md`.
 
+The Phase 9 animation test (`tests/automation/phase9.js`) verifies animated pill
+expansion/retraction, convergence after rapid focus changes with no lingering
+transitions, icon growth on open followed by pill expansion, overlay shrink
+animation on close with bookkeeping cleared, animated displacement on reorder,
+overflow button transition in and out, and teardown during an active animation.
+See `docs/TASKBAR_RENDERING.md`.
+
 ### Known limitations and noise
 
 - The wrapper uses the test tool's default 1280x720 virtual monitor unless

@@ -498,18 +498,18 @@ If a feature cannot be tested in the current environment, mark it as implemented
 
 ### Phase 9 — Coordinated animations
 
-- [ ] Implement icon growth on window creation.
-- [ ] Implement icon shrinking on window closure.
-- [ ] Implement pill expansion.
-- [ ] Implement pill retraction.
-- [ ] Implement coordinated icon displacement.
-- [ ] Implement the correct animation sequence when a focused window opens.
-- [ ] Implement the correct animation sequence when a focused window closes.
-- [ ] Animate main taskbar and overflow transitions.
-- [ ] Animate drag-and-drop reordering.
-- [ ] Handle focus changes during ongoing animations.
-- [ ] Ensure destroyed actors are not referenced by active animations.
-- [ ] Test repeated and rapid focus changes.
+- [x] Implement icon growth on window creation.
+- [x] Implement icon shrinking on window closure.
+- [x] Implement pill expansion.
+- [x] Implement pill retraction.
+- [x] Implement coordinated icon displacement.
+- [x] Implement the correct animation sequence when a focused window opens.
+- [x] Implement the correct animation sequence when a focused window closes.
+- [x] Animate main taskbar and overflow transitions.
+- [x] Animate drag-and-drop reordering.
+- [x] Handle focus changes during ongoing animations.
+- [x] Ensure destroyed actors are not referenced by active animations.
+- [x] Test repeated and rapid focus changes.
 
 **Deliverable:** Smooth and consistent taskbar transitions.
 
