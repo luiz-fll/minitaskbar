@@ -63,6 +63,8 @@ export class WindowButton extends St.Button {
         this._tooltip = null;
         this._tooltipEnabled = true;
         this._tooltipTimeoutId = 0;
+        this._tooltipDestroyTimeoutId = 0;
+        this._pendingTooltipDestroy = [];
         this._dragging = false;
         this._suppressClick = false;
         this._pillGeneration = 0;
@@ -234,18 +236,67 @@ export class WindowButton extends St.Button {
         this._tooltip = null;
 
         if (tooltip.has_allocation()) {
-            Main.layoutManager.removeChrome(tooltip);
-            tooltip.destroy();
+            this._removeTooltipActor(tooltip);
             return;
         }
 
         // Destroying an actor whose first allocation is still queued makes
         // Clutter try to allocate a disposed actor. Keep it alive but
-        // invisible for one frame, then remove it.
+        // invisible for one frame, then remove it. The timeout id is stored so
+        // repeated hides and teardown can manage it.
         tooltip.opacity = 0;
+        this._pendingTooltipDestroy.push(tooltip);
+
+        if (this._tooltipDestroyTimeoutId)
+            return;
+
+        this._tooltipDestroyTimeoutId = GLib.timeout_add_once(
+            GLib.PRIORITY_DEFAULT, 50, () => {
+                this._tooltipDestroyTimeoutId = 0;
+                const pending = this._pendingTooltipDestroy;
+                this._pendingTooltipDestroy = [];
+                for (const actor of pending)
+                    this._removeTooltipActor(actor);
+            });
+    }
+
+    _removeTooltipActor(actor) {
+        if (!actor)
+            return;
+
+        try {
+            Main.layoutManager.removeChrome(actor);
+            actor.destroy();
+        } catch (error) {
+            // The actor may already be gone.
+        }
+    }
+
+    /**
+     * Cancel the instance-bound tooltip-destroy timeout and hand any pending
+     * actors to a detached cleanup. The detached callback references only the
+     * actors, never this button, so it is safe after destruction.
+     */
+    _detachPendingTooltipCleanup() {
+        if (this._tooltipDestroyTimeoutId) {
+            GLib.source_remove(this._tooltipDestroyTimeoutId);
+            this._tooltipDestroyTimeoutId = 0;
+        }
+
+        const pending = this._pendingTooltipDestroy;
+        this._pendingTooltipDestroy = [];
+        if (pending.length === 0)
+            return;
+
         GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 50, () => {
-            Main.layoutManager.removeChrome(tooltip);
-            tooltip.destroy();
+            for (const actor of pending) {
+                try {
+                    Main.layoutManager.removeChrome(actor);
+                    actor.destroy();
+                } catch (error) {
+                    // Already destroyed.
+                }
+            }
         });
     }
 
@@ -339,6 +390,7 @@ export class WindowButton extends St.Button {
         }
         if (this._tooltip)
             this.hideTooltip();
+        this._detachPendingTooltipCleanup();
         if (this._marquee) {
             this._marquee.remove_all_transitions();
             this._marquee.destroy();

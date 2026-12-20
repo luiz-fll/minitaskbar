@@ -25,7 +25,11 @@ The host's active GNOME session must never be used for testing. Do not restart
 the host shell, enable/disable extensions in it, install development extension
 builds into it, or manipulate its windows, workspaces, panel, or settings.
 
-All commands below are designed to run in an isolated environment.
+All commands below are designed to isolate session and configuration state.
+They are **not** security sandboxes: they run as the same Linux user with that
+user's permissions, the host filesystem is generally readable, and network
+access is not isolated. They are development conveniences, not protection
+against malicious extension code.
 
 ## Verified isolated environment: headless GNOME Shell automation
 
@@ -35,13 +39,17 @@ temporary `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, and `XDG_CACHE_HOME` directories,
 installs an optional extension package into the temporary data directory, and
 uses the keyfile GSettings backend.
 
-`scripts/run-headless-test.sh` wraps it with additional isolation:
+`scripts/run-headless-test.sh` wraps it with additional session isolation:
 
 - A new private D-Bus session via `dbus-run-session`.
 - A temporary `HOME`.
 - A private, mode-0700 `XDG_RUNTIME_DIR` (for the Wayland socket and runtime
   files).
 - Automatic cleanup of temporary directories.
+
+This separates the test shell's D-Bus bus, home directory, settings, and runtime
+state from the host session. It does not restrict the process further: it runs
+as the same user, can read host files, and uses the host network namespace.
 
 Run the environment smoke test:
 
@@ -158,8 +166,8 @@ unverified in the headless harness. See `docs/TASKBAR_RENDERING.md`.
   (portals, IBus, accessibility bus, and missing host background images). These
   do not prevent startup or clean exit; treat only extension/shell errors as
   failures.
-- The taskbar placeholder has no visible content yet; taskbar items and
-  interactive visual checks are added in later phases.
+- The taskbar items and interactions are covered by the phase tests; visual
+  checks require the interactive devkit environment.
 - Wayland test windows are spawned with `GDK_BACKEND=wayland` and
   `GTK_A11Y=none` inside the headless session. They are ordinary managed
   windows in that isolated compositor and are killed by the test's cleanup
@@ -171,26 +179,34 @@ unverified in the headless harness. See `docs/TASKBAR_RENDERING.md`.
 workflow: `gnome-shell --devkit --wayland`. The raw command is not run directly
 because it would use the host user's configuration and runtime directories.
 
-`scripts/run-devkit-shell.sh` runs the nested shell in an isolated bubblewrap
-sandbox:
+`scripts/run-devkit-shell.sh` runs the nested shell under bubblewrap. This is
+**session/configuration isolation, not a security sandbox**: it is not designed
+to contain untrusted code.
 
-- Read-only view of the host filesystem (`--ro-bind / /`) except for one
-  temporary directory created for the run and removed on exit.
+- Read-only bind of the host filesystem (`--ro-bind / /`). Host file contents
+  remain readable; the bind only prevents writes outside the temporary
+  directory created for the run (which is mounted writable and removed on
+  exit).
+- The process runs as the same Linux user, so that user's file permissions
+  still apply to anything reachable inside the mount namespace.
 - Private session D-Bus via `dbus-run-session`.
-- Private system D-Bus inside the sandbox: `/run/dbus` is replaced with a
-  tmpfs, and a private `dbus-daemon` is started on
+- Private system D-Bus inside the bubblewrap environment: `/run/dbus` is
+  replaced with a tmpfs, and a private `dbus-daemon` is started on
   `/run/dbus/system_bus_socket`. GNOME Shell requires a system bus during
   startup, but host system services (logind, GDM, Polkit, UPower, ...) are not
-  reachable from the sandbox.
+  reachable.
 - Temporary `HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`,
   `XDG_STATE_HOME`, and a private mode-0700 `XDG_RUNTIME_DIR`.
-- Private PipeWire daemon inside the sandbox, so the host PipeWire instance is
-  not used.
-- Private `/dev/shm`, new `/proc` mount, and private IPC namespace.
+- Private PipeWire daemon inside the environment, so the host PipeWire instance
+  is not used.
+- Private `/dev/shm`, new `/proc` mount, and private PID and IPC namespaces.
+- No network namespace is unshared (`--unshare-net` is not passed), so host
+  networking is available.
 - Host `DISPLAY` is removed and the nested shell runs with `--no-x11`.
-- Inside the private runtime directory, the only host Wayland path exposed is a
-  symlink to the host Wayland display socket, used by `mutter-devkit` for its
-  viewer window.
+- Inside the private runtime directory, the host Wayland display socket is
+  intentionally symlinked in so `mutter-devkit` can open its viewer window on
+  the host desktop. This also means that socket is reachable from inside the
+  nested environment.
 - The process group is terminated and all temporary files are removed when the
   viewer closes or the wrapper receives a signal.
 

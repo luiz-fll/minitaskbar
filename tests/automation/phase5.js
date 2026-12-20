@@ -365,20 +365,58 @@ async function runScenario() {
     await Scripting.waitLeisure();
 
     // ---------------------------------------------------------------------
+    // Deferred tooltip destruction and fade-gradient cache
+    // ---------------------------------------------------------------------
+    alphaButton.showTooltip();
+    const firstPendingTooltip = alphaButton.tooltipActor;
+    let firstPendingDestroyed = false;
+    firstPendingTooltip.connect('destroy', () => {
+        firstPendingDestroyed = true;
+    });
+    alphaButton.hideTooltip();
+    const pendingTimeoutId = alphaButton._tooltipDestroyTimeoutId;
+    assert(pendingTimeoutId > 0,
+        'unallocated tooltip destruction must be deferred');
+
+    alphaButton.showTooltip();
+    const secondPendingTooltip = alphaButton.tooltipActor;
+    let secondPendingDestroyed = false;
+    secondPendingTooltip.connect('destroy', () => {
+        secondPendingDestroyed = true;
+    });
+    alphaButton.hideTooltip();
+    alphaButton.hideTooltip(); // Repeated hide must be safe.
+    assert(alphaButton._tooltipDestroyTimeoutId === pendingTimeoutId,
+        'repeated hides must share the pending destroy timeout');
+
+    await waitFor(() => firstPendingDestroyed && secondPendingDestroyed,
+        'deferred tooltips destroyed');
+    assert(alphaButton._tooltipDestroyTimeoutId === 0,
+        'pending destroy timeout id must be cleared after completion');
+
+    const cachedGradient = alphaMarquee._getFadeGradient(64);
+    assert(alphaMarquee._getFadeGradient(64) === cachedGradient,
+        'fade gradient must be reused for unchanged dimensions');
+    assert(alphaMarquee._getFadeGradient(63) !== cachedGradient,
+        'fade gradient must be invalidated when width changes');
+
+    // ---------------------------------------------------------------------
     // Teardown stops the marquee and destroys the tooltip
     // ---------------------------------------------------------------------
     gammaButton.showTooltip();
-    await Scripting.waitLeisure();
-    await Scripting.sleep(150);
-    const gammaMarquee = gammaButton.marquee;
     const gammaTooltipBeforeDisable = gammaButton.tooltipActor;
-    assert(gammaMarquee.scrolling && gammaTooltipBeforeDisable !== null,
-        'marquee and tooltip must be active before disable');
-
     let tooltipDestroyed = false;
     gammaTooltipBeforeDisable.connect('destroy', () => {
         tooltipDestroyed = true;
     });
+    gammaButton.hideTooltip();
+    assert(gammaButton._tooltipDestroyTimeoutId > 0,
+        'teardown test requires a pending deferred tooltip destroy');
+
+    const gammaMarquee = gammaButton.marquee;
+    assert(gammaMarquee.scrolling,
+        'marquee must be active before disable');
+
     let gammaButtonDestroyed = false;
     gammaButton.connect('destroy', () => {
         gammaButtonDestroyed = true;
@@ -387,8 +425,10 @@ async function runScenario() {
     await disableExtension();
     assert(gammaButtonDestroyed,
         'window button must be destroyed on disable');
-    assert(tooltipDestroyed,
-        'tooltip must be destroyed on disable');
+    assert(gammaButton._tooltipDestroyTimeoutId === 0,
+        'destroy must cancel the pending tooltip-destroy timeout');
+    await waitFor(() => tooltipDestroyed,
+        'pending tooltip destroyed after button teardown');
     assert(!gammaMarquee.scrolling,
         'marquee timeout must be stopped on disable');
     assert(gammaMarquee.offset === 0,

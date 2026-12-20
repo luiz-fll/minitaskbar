@@ -130,35 +130,28 @@ export class WindowContextMenu {
     _build() {
         const window = this._window;
 
+        const minimized = window.minimized;
         this._minimizeItem = this._menu.addAction(
-            window.minimized ? _('Restore') : _('Minimize'),
-            () => {
-                const timestamp = global.get_current_time();
-                if (window.minimized) {
-                    window.unminimize();
-                    Main.activateWindow(window, timestamp);
-                } else {
-                    window.minimize();
-                }
-            });
+            minimized ? _('Restore') : _('Minimize'),
+            () => this._minimizeOrRestore());
+        // Restoring a minimized window stays available even if minimizing is
+        // not supported.
+        if (!minimized && !window.can_minimize())
+            this._minimizeItem.setSensitive(false);
 
         this._maximizeItem = this._menu.addAction(
             window.is_maximized() ? _('Unmaximize') : _('Maximize'),
-            () => {
-                if (window.minimized)
-                    window.unminimize();
-
-                if (window.is_maximized())
-                    window.unmaximize();
-                else
-                    window.maximize();
-            });
+            () => this._maximizeOrUnmaximize());
+        if (!window.can_maximize())
+            this._maximizeItem.setSensitive(false);
 
         this._menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         this._closeItem = this._menu.addAction(_('Close'), () => {
-            window.delete(global.get_current_time());
+            this._closeWindow();
         });
+        if (!window.can_close())
+            this._closeItem.setSensitive(false);
 
         this._menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
@@ -187,8 +180,64 @@ export class WindowContextMenu {
         }
     }
 
+    /**
+     * Whether the target window is still alive and actionable. The menu is a
+     * snapshot, so the window may have been closed while it stayed open.
+     *
+     * @returns {boolean} whether actions may run
+     */
+    _isWindowUsable() {
+        if (!this._window)
+            return false;
+
+        try {
+            const alive = typeof this._window.is_alive === 'function'
+                ? this._window.is_alive()
+                : this._window.is_alive;
+            return Boolean(alive);
+        } catch (error) {
+            return false;
+        }
+    }
+
+    _minimizeOrRestore() {
+        if (!this._isWindowUsable())
+            return;
+
+        const window = this._window;
+        const timestamp = global.get_current_time();
+
+        if (window.minimized) {
+            window.unminimize();
+            Main.activateWindow(window, timestamp);
+        } else if (window.can_minimize()) {
+            window.minimize();
+        }
+    }
+
+    _maximizeOrUnmaximize() {
+        if (!this._isWindowUsable() || !this._window.can_maximize())
+            return;
+
+        const window = this._window;
+        if (window.minimized)
+            window.unminimize();
+
+        if (window.is_maximized())
+            window.unmaximize();
+        else
+            window.maximize();
+    }
+
+    _closeWindow() {
+        if (!this._isWindowUsable() || !this._window.can_close())
+            return;
+
+        this._window.delete(global.get_current_time());
+    }
+
     _moveToWorkspace(workspace) {
-        if (!this._menu || !workspace)
+        if (!this._menu || !workspace || !this._isWindowUsable())
             return;
 
         const timestamp = global.get_current_time();

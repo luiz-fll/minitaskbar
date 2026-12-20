@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Run an interactive nested GNOME Shell with the Mutter devkit viewer.
 #
-# Safety: the nested shell and viewer run inside a private bubblewrap mount
-# namespace with a read-only view of the host filesystem, a private D-Bus
-# session, temporary HOME/XDG directories, and a private PipeWire instance.
+# This isolates session and configuration state, but it is NOT a security
+# sandbox: the process runs as the same Linux user with that user's
+# permissions, the host filesystem is readable through `--ro-bind / /`, the
+# host Wayland socket is intentionally exposed so the devkit viewer can open
+# its window, and networking is not unshared. Do not use it to run untrusted
+# code.
+#
 # The host GNOME session is never restarted, reconfigured, or controlled.
-# The devkit viewer itself is an ordinary window on the host Wayland display.
+# The nested shell uses a private D-Bus session, temporary HOME/XDG
+# directories, and a private PipeWire instance.
 
 set -euo pipefail
 
@@ -24,7 +29,10 @@ Requirements:
   - bubblewrap (bwrap), dbus-run-session, pipewire, gnome-shell
 
 The host's X11 display and PipeWire instance are not used. All writable state
-is created under a temporary directory and removed on exit. Close the devkit
+is created under a temporary directory and removed on exit. This is
+session/configuration isolation, not a security sandbox: host files stay
+readable, the host Wayland socket is exposed for the viewer, networking is not
+unshared, and the process keeps your user's permissions. Close the devkit
 viewer window (or press Ctrl+C in this terminal) to stop the nested shell.
 EOF
 }
@@ -158,9 +166,10 @@ bwrap_args=(
     --chdir "$tmp_dir"
 )
 
-# GNOME Shell connects to the system bus during startup. Inside the sandbox,
-# /run/dbus is replaced by a tmpfs and this private bus is started instead, so
-# host system services (logind, Polkit, UPower, ...) are never reached.
+# GNOME Shell connects to the system bus during startup. Inside the bubblewrap
+# environment, /run/dbus is replaced by a tmpfs and this private bus is started
+# instead, so host system services (logind, Polkit, UPower, ...) are never
+# reached.
 cat > "$tmp_dir/systembus.conf" <<'EOF'
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">

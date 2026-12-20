@@ -58,6 +58,8 @@ export class MarqueeLabel extends St.DrawingArea {
         this._startUs = 0;
         this._destroyed = false;
         this._textColor = null;
+        this._fadeGradient = null;
+        this._fadeGradientKey = '';
 
         this.connect('repaint', () => this._onRepaint());
     }
@@ -247,12 +249,46 @@ export class MarqueeLabel extends St.DrawingArea {
             {red: 255, green: 255, blue: 255, alpha: 255};
     }
 
+    /**
+     * Horizontal alpha mask for the edge fade.
+     *
+     * A Cairo gradient pattern is context-independent, so it is cached while
+     * the viewport width and fade width stay unchanged. The key includes the
+     * current width because the pill animates its width during expansion.
+     *
+     * @param {number} width - current viewport width
+     * @returns {object} cached Cairo linear gradient
+     */
+    _getFadeGradient(width) {
+        const key = `${width}:${this._fadeWidth}`;
+        if (this._fadeGradient && this._fadeGradientKey === key)
+            return this._fadeGradient;
+
+        const edge = this._fadeWidth / width;
+        const gradient = new cairo.LinearGradient(0, 0, width, 0);
+        gradient.addColorStopRGBA(0, 1, 1, 1, 0);
+        gradient.addColorStopRGBA(edge, 1, 1, 1, 1);
+        gradient.addColorStopRGBA(1 - edge, 1, 1, 1, 1);
+        gradient.addColorStopRGBA(1, 1, 1, 1, 0);
+
+        this._fadeGradient = gradient;
+        this._fadeGradientKey = key;
+        return gradient;
+    }
+
     _draw(cr) {
         const width = this.get_width();
         const height = this.get_height();
         if (width <= 0 || height <= 0)
             return;
 
+        // One Pango layout is reused for both text copies within this frame.
+        // It is not cached across frames: a PangoLayout belongs to the
+        // PangoContext it was created from, while the DrawingArea supplies a
+        // fresh Cairo context per repaint. Rasterizing the shaped text into a
+        // surface would need its own scale-factor-aware cache and invalidation
+        // for font, color, text, and dimensions, which is not justified by the
+        // cost of one short-line layout per frame.
         const themeNode = this.get_theme_node();
         const layout = PangoCairo.create_layout(cr);
         layout.set_font_description(themeNode.get_font());
@@ -286,14 +322,7 @@ export class MarqueeLabel extends St.DrawingArea {
         }
         const text = cr.popGroup();
 
-        const edge = this._fadeWidth / width;
-        const gradient = new cairo.LinearGradient(0, 0, width, 0);
-        gradient.addColorStopRGBA(0, 1, 1, 1, 0);
-        gradient.addColorStopRGBA(edge, 1, 1, 1, 1);
-        gradient.addColorStopRGBA(1 - edge, 1, 1, 1, 1);
-        gradient.addColorStopRGBA(1, 1, 1, 1, 0);
-
         cr.setSource(text);
-        cr.mask(gradient);
+        cr.mask(this._getFadeGradient(width));
     }
 }

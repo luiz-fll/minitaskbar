@@ -286,6 +286,32 @@ async function runScenario() {
     await waitFor(() => !betaWindow.is_maximized() && !betaEntry.maximized,
         'context menu unmaximizes the window');
 
+    // Unsupported window capabilities must disable the matching actions.
+    const capabilityItems = [
+        ['can_minimize', 'minimizeItem'],
+        ['can_maximize', 'maximizeItem'],
+        ['can_close', 'closeItem'],
+    ];
+    const originalCapabilities = new Map();
+    for (const [method] of capabilityItems)
+        originalCapabilities.set(method, betaWindow[method]);
+
+    try {
+        for (const [method] of capabilityItems)
+            betaWindow[method] = () => false;
+
+        betaButton.emit('context-menu-requested');
+        await Scripting.waitLeisure();
+        contextMenu = taskbar.contextMenu;
+        for (const [method, item] of capabilityItems) {
+            assert(!contextMenu[item].sensitive,
+                `${method}() false must disable the corresponding action`);
+        }
+    } finally {
+        for (const [method] of capabilityItems)
+            betaWindow[method] = originalCapabilities.get(method);
+    }
+
     // ---------------------------------------------------------------------
     // Workspace submenu: indicator and movement semantics
     // ---------------------------------------------------------------------

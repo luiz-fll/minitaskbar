@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Run a GNOME Shell automation script in an isolated, headless GNOME Shell.
+# Run a GNOME Shell automation script in a headless GNOME Shell.
 #
-# This never connects to the host GNOME session's D-Bus bus, Wayland display,
-# or user configuration directories.
+# Session isolation only, not a security sandbox: the shell runs as the same
+# Linux user with that user's permissions, host files remain readable, and the
+# host network namespace is used. It never connects to the host GNOME session's
+# D-Bus bus, Wayland display, or user configuration directories.
 
 set -euo pipefail
 

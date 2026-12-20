@@ -64,7 +64,8 @@ Observed versions on the development host:
 **Never test in the host's active GNOME session.** Do not restart the host
 shell, enable development extensions in it, or modify its settings.
 
-Run the headless, fully isolated environment smoke test:
+Run the headless test-environment smoke test (session/configuration
+isolation, not a security sandbox):
 
 ```sh
 ./scripts/run-headless-test.sh tests/automation/smoke.js

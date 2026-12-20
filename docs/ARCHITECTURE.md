@@ -183,12 +183,16 @@ During a drag the visible set is frozen, so windows cannot move between the two.
 See `docs/ENVIRONMENT.md` for full details. Summary:
 
 - Host GNOME session is never used or modified.
+- This is session/configuration isolation, not a security sandbox: processes run
+  as the same Linux user with that user's permissions, the host filesystem is
+  readable, and no network namespace is unshared in the Devkit environment.
 - Automated tests run in a headless GNOME Shell (`gnome-shell-test-tool`)
   inside `dbus-run-session`, with a temporary `HOME`, private
   `XDG_RUNTIME_DIR`, keyfile GSettings backend, and cleanup on exit, via
   `scripts/run-headless-test.sh`.
-- Interactive inspection uses the nested Mutter Devkit in a bubblewrap sandbox
-  with private session/system D-Bus and PipeWire, via
+- Interactive inspection uses the nested Mutter Devkit under bubblewrap
+  (`--ro-bind / /`, no `--unshare-net`, host Wayland socket intentionally
+  symlinked for the viewer) with private session/system D-Bus and PipeWire, via
   `scripts/run-devkit-shell.sh`.
 - Real test windows are GTK4 Wayland clients spawned inside the isolated
   session (`tests/support/test-window.js`).
