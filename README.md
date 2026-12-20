@@ -11,15 +11,16 @@ See `SPECIFICATION.md` for the functional specification and
 
 ## Status
 
-Phase 2 (window discovery and tracking) is complete. The extension now
-discovers and tracks all eligible windows across workspaces, including
-pre-existing and newly opened windows, with application/icon association,
-title, focus, workspace, minimization, and maximization state. The panel
-placeholder remains empty; taskbar rendering and ordering begin in later
-phases.
+Phases 0–3 are complete. The extension discovers and tracks eligible windows
+across workspaces and maintains one authoritative ordered window array for the
+future taskbar and overflow views. Ordering supports appending new windows,
+removal, manual drag reordering, overflow activation to front, and persistent
+displacement from leftward pill expansion. The panel placeholder remains empty;
+taskbar rendering begins in Phase 4.
 
 See `docs/WINDOW_TRACKING.md` for the window filtering policy, tracker API,
-events, and limitations.
+events, and limitations, and `docs/WINDOW_ORDERING.md` for the authoritative
+ordering model.
 
 ## Project structure
 
@@ -60,7 +61,8 @@ Run the headless, fully isolated environment smoke test:
 The wrapper starts a headless GNOME Shell inside a private D-Bus session with a
 temporary `HOME` and private `XDG_RUNTIME_DIR`, then cleans up on exit.
 
-Pack the extension and run the Phase 1 lifecycle and Phase 2 tracking tests:
+Pack the extension and run the Phase 1 lifecycle, Phase 2 tracking, and
+Phase 3 ordering tests:
 
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
@@ -70,6 +72,9 @@ gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
     --extension dist/gnome-minitaskbar@local.shell-extension.zip \
     tests/automation/phase2.js
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase3.js
 ```
 
 Additional automation scripts can be loaded the same way:

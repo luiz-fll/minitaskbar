@@ -27,8 +27,9 @@ later phases. The extension creates one tracker in `enable()`, exposes it as
 | Application icon | `Shell.App.get_icon()`, `Shell.App.create_icon_texture()`; fallback `Gio.ThemedIcon('application-x-executable')` |
 
 `Meta.Display.get_tab_list()` is intentionally not used for discovery or
-order: its documented ordering is most-recently-used, not taskbar order. The
-authoritative ordering model is implemented in Phase 3.
+order: its documented ordering is most-recently-used, not taskbar order.
+`WindowOrder` (`src/windowOrder.js`) is the authoritative taskbar ordering
+model; see `docs/WINDOW_ORDERING.md`.
 
 ### Discovery details
 
@@ -70,6 +71,26 @@ Eligibility is independent of workspace. Initial discovery, new-window
 tracking, and extension re-enable all include windows on other workspaces and
 windows pinned to all workspaces.
 
+### Policy decisions and limitations
+
+- Standalone `DIALOG` and `MODAL_DIALOG` windows without a transient parent
+  remain eligible when not skip-taskbar, matching Mutter and GNOME Shell. A
+  dialog with a transient parent is excluded.
+- Transient `NORMAL` windows are eligible if Mutter does not mark them
+  skip-taskbar; the policy does not treat a transient parent alone as making a
+  `NORMAL` window ineligible.
+- If GNOME focuses an excluded window (such as a transient dialog),
+  `focusedWindow` reports that actual `Meta.Window` while `focusedEntry` is
+  `null`. No focus is synthesized onto the parent or another taskbar entry. In
+  Phase 5 this intentionally means no focus pill is shown while only an
+  excluded window is focused; a missing pill for a null focused entry is
+  acceptable.
+- `meta_window_set_transient_for()` has no dedicated GObject property signal
+  in Mutter 51 and does not itself trigger a skip-taskbar notification.
+  Normal construction sets transient relationships before eligibility is
+  evaluated; a later dynamic transient-parent change without an accompanying
+  skip-taskbar or window-type change is a known API limitation.
+
 ### Rationale
 
 - Override-redirect windows are not managed toplevel windows (menus, drag
@@ -94,8 +115,8 @@ windows pinned to all workspaces.
 | `app`, `appId`, `appName` | Associated `Shell.App` and its id/name, refreshed on `tracked-windows-changed` |
 | `icon` | Application `GIcon`, or the fallback `application-x-executable` themed icon |
 | `createIconTexture(size)` | Creates a `Shell.App` icon actor or a fallback `St.Icon` owned by the caller |
-| `workspace` | Containing `Meta.Workspace`, or `null` when the window is on all workspaces |
-| `workspaceIndex` | Workspace index, or `-1` when on all workspaces |
+| `workspace` | Cached containing `Meta.Workspace`, or `null` when on all workspaces |
+| `workspaceIndex` | Cached workspace index, or `-1` when on all workspaces |
 | `onAllWorkspaces` | Whether the window is pinned to all workspaces |
 | `focused` | Whether this entry is the tracked focused window |
 | `minimized` | Current minimized state |
@@ -109,9 +130,21 @@ eligible window; the tracker does not synthesize focus on the dialog's parent.
 After a focused window closes, the tracker clears its focus and then follows
 the next focus notification GNOME emits.
 
-Workspace indices can change when GNOME's dynamic workspaces remove or reorder
-empty workspaces. Always compare workspace objects or re-read `workspaceIndex`;
-the tracker also emits `workspaces-changed` for workspace list changes.
+Workspace state is cached as both the `Meta.Workspace` object and its index.
+`window-changed(workspace)` is emitted when either the workspace object or its
+index changes. This covers workspace reorders, where the same workspace object
+receives a new index, as well as moves to a different workspace that happens to
+share the previous index. The tracker refreshes all entries on
+`notify::n-workspaces` and `workspaces-reordered` and emits
+`workspaces-changed()` for workspace list changes.
+
+Application state is cached as the `Shell.App` object, id, name, and `GIcon`.
+`tracked-windows-changed` is coalesced through one idle pass because GNOME
+Shell also emits it on title changes. `window-changed(app)` is emitted when the
+app object identity, id, name, or icon identity changes, including a new
+`Shell.App` object with the same id. Visual consumers must recreate or rebind
+icon actors on that event since a `Shell.App.create_icon_texture()` actor stays
+bound to the app object from which it was created.
 
 ## WindowTracker API
 
@@ -133,9 +166,13 @@ Events (the tracker extends GNOME Shell's `EventEmitter`):
 - `window-added(entry)` — a newly eligible window was added.
 - `window-removed(entry)` — a window was destroyed or became ineligible.
 - `window-changed(entry, property)` — property is one of `title`, `app`,
-  `workspace`, `on-all-workspaces`, `focused`, `minimized`, `maximized`.
+  `workspace`, `on-all-workspaces`, `focused`, `minimized`, `maximized`. `app`
+  also covers icon changes; `workspace` also covers workspace index changes.
 - `focused-window-changed(newEntry, oldEntry)` — GNOME focus moved between
   tracked entries (either side may be `null`).
+
+Entries are live tracker-owned model objects. Consumers must treat them and the
+array returned by `entries` as read-only snapshots of current state.
 - `workspaces-changed()` — workspace count or ordering changed.
 - `active-workspace-changed(workspace)` — active workspace changed.
 
@@ -144,13 +181,15 @@ Events (the tracker extends GNOME Shell's `EventEmitter`):
 - Internal maps are keyed by `Meta.Window.get_id()`, so duplicate discovery or
   GObject wrapper re-creation cannot create duplicate entries or duplicate
   window handlers.
-- `destroy()` is idempotent. It cancels pending idle evaluations, disconnects
-  all display, workspace-manager, `Shell.WindowTracker`, and per-window signal
-  handlers, clears entries/focus/workspace references, and clears tracker
-  event listeners.
-- Extension `enable()` rolls back partial initialization on failure;
-  `disable()` destroys the indicator and tracker and clears
-  `extension.windowTracker`.
+- `destroy()` is idempotent and silent: it does not emit `window-removed` for
+  each entry. It cancels pending idle evaluations and coalesced app refreshes,
+  disconnects all display, workspace-manager, `Shell.WindowTracker`, and
+  per-window signal handlers, clears entries/focus/workspace references, and
+  clears tracker event listeners.
+- Extension lifecycle destroys dependents before their inputs: the visual
+  layer (once present), then `WindowOrder`, then `WindowTracker`. Extension
+  `enable()` rolls back partial initialization on failure; `disable()` destroys
+  the indicator, ordering model, and tracker and clears the exposed references.
 
 ## Tests
 
@@ -171,14 +210,20 @@ The test covers:
 - discovery of pre-existing windows when the extension is enabled;
 - newly created windows and removal on window destruction;
 - title updates and `window-changed(title)`;
-- application association, icon retrieval, and fallback icon actor creation;
+- application association, icon retrieval, fallback icon actor creation, and
+  coalesced simulated app-object/icon refresh with unchanged app id;
 - focus tracking, minimization/restoration, maximization/unmaximization;
-- moving windows to another workspace, sticky windows, active workspace
-  tracking, and rediscovery of windows across workspaces on re-enable;
-- transient modal dialog filtering, dynamic `skip-taskbar` via
-  `hide_from_window_list()`/`show_in_window_list()`, dynamic window type
-  transitions (`UTILITY`, standalone `DIALOG`, `NORMAL`);
+- moving windows to another workspace, workspace reorder index refresh, sticky
+  windows, active workspace tracking, and rediscovery across workspaces;
+- transient modal dialog filtering, focusing an excluded dialog
+  (`focusedEntry === null`) and focus recovery after dialog closure,
+  dynamic `skip-taskbar` via `hide_from_window_list()` /
+  `show_in_window_list()`, dynamic window type transitions (`UTILITY`,
+  standalone `DIALOG`, standalone `MODAL_DIALOG`, `NORMAL`);
 - duplicate-entry prevention across discovery, changes, and re-enable;
 - closed focused-window transition following GNOME focus;
 - complete teardown on disable (no events after disable, idempotent destroy,
   rediscovery on the next enable).
+
+`tests/automation/phase3.js` covers the authoritative ordering model and is
+described in `docs/WINDOW_ORDERING.md`.

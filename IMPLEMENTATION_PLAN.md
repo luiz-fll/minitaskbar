@@ -402,16 +402,16 @@ If a feature cannot be tested in the current environment, mark it as implemented
 
 ### Phase 3 — Authoritative window ordering
 
-- [ ] Implement the authoritative ordered window array.
-- [ ] Append new windows to the end.
-- [ ] Remove destroyed windows.
-- [ ] Preserve ordering when focus changes.
-- [ ] Move overflow-activated windows to the front.
-- [ ] Implement the ordering operation required by leftward pill expansion.
-- [ ] Preserve the relative order of displaced windows.
-- [ ] Implement drag-and-drop reordering.
-- [ ] Ensure all consumers use the same ordering model.
-- [ ] Add tests for insertion, deletion, movement, and reordering.
+- [x] Implement the authoritative ordered window array.
+- [x] Append new windows to the end.
+- [x] Remove destroyed windows.
+- [x] Preserve ordering when focus changes.
+- [x] Move overflow-activated windows to the front.
+- [x] Implement the ordering operation required by leftward pill expansion.
+- [x] Preserve the relative order of displaced windows.
+- [x] Implement drag-and-drop reordering.
+- [x] Ensure all consumers use the same ordering model.
+- [x] Add tests for insertion, deletion, movement, and reordering.
 
 **Deliverable:** A tested ordering model with no separate visual ordering.
 

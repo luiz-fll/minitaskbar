@@ -8,6 +8,45 @@ import {EventEmitter} from 'resource:///org/gnome/shell/misc/signals.js';
 
 const FALLBACK_ICON = Gio.ThemedIcon.new('application-x-executable');
 
+function readAppId(app) {
+    try {
+        return app?.get_id() ?? null;
+    } catch (error) {
+        return null;
+    }
+}
+
+function readAppName(app) {
+    try {
+        return app?.get_name() ?? null;
+    } catch (error) {
+        return null;
+    }
+}
+
+function readAppIcon(app) {
+    try {
+        return app?.get_icon() ?? null;
+    } catch (error) {
+        return null;
+    }
+}
+
+function iconsEqual(first, second) {
+    if (first === second)
+        return true;
+    if (!first || !second)
+        return false;
+
+    try {
+        if (typeof first.equal === 'function')
+            return Boolean(first.equal(second));
+    } catch (error) {
+        // Fall back to treating distinct icon objects as changed.
+    }
+    return false;
+}
+
 const DIALOG_WINDOW_TYPES = new Set([
     Meta.WindowType.DIALOG,
     Meta.WindowType.MODAL_DIALOG,
@@ -85,7 +124,11 @@ export function isWindowEligible(window) {
 export class WindowEntry {
     constructor(window, app = null) {
         this._window = window;
-        this._app = app;
+        this._app = null;
+        this._appId = null;
+        this._appName = null;
+        this._icon = null;
+        this._setApp(app);
         this._id = window.get_id();
         this._stableSequence = window.get_stable_sequence();
         this._title = window.get_title() ?? '';
@@ -96,6 +139,7 @@ export class WindowEntry {
         this._workspace = this._onAllWorkspaces
             ? null
             : window.get_workspace() ?? null;
+        this._workspaceIndex = this._workspace?.index() ?? -1;
     }
 
     get window() {
@@ -119,29 +163,23 @@ export class WindowEntry {
     }
 
     get appId() {
-        return this._app?.get_id() ?? null;
+        return this._appId;
     }
 
     get appName() {
-        return this._app?.get_name() ?? null;
+        return this._appName;
     }
 
     get icon() {
-        if (this._app) {
-            try {
-                const icon = this._app.get_icon();
-                if (icon)
-                    return icon;
-            } catch (error) {
-                // Fall through to the generic application icon.
-            }
-        }
-
-        return FALLBACK_ICON;
+        return this._icon ?? FALLBACK_ICON;
     }
 
     /**
      * Create a panel icon actor for this window.
+     *
+     * Callers must recreate or rebind the actor after
+     * `window-changed(entry, "app")`, because a Shell.App icon actor remains
+     * bound to the app object it was created from.
      *
      * @param {number} size - requested icon size in pixels
      * @returns {Clutter.Actor} icon actor owned by the caller
@@ -158,7 +196,7 @@ export class WindowEntry {
         }
 
         return new St.Icon({
-            gicon: FALLBACK_ICON,
+            gicon: this.icon,
             icon_size: size,
         });
     }
@@ -173,7 +211,7 @@ export class WindowEntry {
     }
 
     get workspaceIndex() {
-        return this._workspace?.index() ?? -1;
+        return this._workspaceIndex;
     }
 
     get onAllWorkspaces() {
@@ -200,15 +238,23 @@ export class WindowEntry {
     }
 
     _setApp(app) {
-        if (!this._app && !app)
-            return false;
-        if (this._app === app)
-            return false;
+        const normalized = app ?? null;
+        const appId = readAppId(normalized);
+        const appName = readAppName(normalized);
+        const icon = readAppIcon(normalized);
 
-        const oldId = this._app?.get_id() ?? null;
-        const newId = app?.get_id() ?? null;
-        this._app = app;
-        return oldId !== newId;
+        if (this._app === normalized &&
+            this._appId === appId &&
+            this._appName === appName &&
+            iconsEqual(this._icon, icon)) {
+            return false;
+        }
+
+        this._app = normalized;
+        this._appId = appId;
+        this._appName = appName;
+        this._icon = icon;
+        return true;
     }
 
     _setFocused(focused) {
@@ -239,16 +285,20 @@ export class WindowEntry {
         return true;
     }
 
-    _setWorkspace(workspace) {
-        if (this._workspace === workspace)
-            return false;
+    _setWorkspace(workspace, workspaceIndex) {
+        const normalizedWorkspace = workspace ?? null;
+        const normalizedIndex = normalizedWorkspace === null
+            ? -1
+            : workspaceIndex ?? normalizedWorkspace.index();
 
-        const oldIndex = this._workspace?.index() ?? null;
-        const newIndex = workspace?.index() ?? null;
-        const sameNullState =
-            (this._workspace === null) === (workspace === null);
-        this._workspace = workspace;
-        return !(oldIndex === newIndex && sameNullState);
+        if (this._workspace === normalizedWorkspace &&
+            this._workspaceIndex === normalizedIndex) {
+            return false;
+        }
+
+        this._workspace = normalizedWorkspace;
+        this._workspaceIndex = normalizedIndex;
+        return true;
     }
 }
 
@@ -260,7 +310,8 @@ export class WindowEntry {
  * - `window-removed(entry)`
  * - `window-changed(entry, property)` where property is one of
  *   `title`, `app`, `workspace`, `on-all-workspaces`, `focused`,
- *   `minimized`, `maximized`
+ *   `minimized`, `maximized`. `app` covers Shell.App object/id/name/icon
+ *   changes; `workspace` covers workspace object or index changes.
  * - `focused-window-changed(newEntry, oldEntry)`
  * - `workspaces-changed()`
  * - `active-workspace-changed(workspace)`
@@ -279,6 +330,7 @@ export class WindowTracker extends EventEmitter {
         // wrapper re-creation cannot create duplicate entries or handlers.
         this._windowSignals = new Map();
         this._pendingEvaluations = new Map();
+        this._appRefreshSourceId = 0;
         this._entries = new Map();
         this._focusedEntry = null;
         this._active = false;
@@ -384,6 +436,15 @@ export class WindowTracker extends EventEmitter {
             }
         }
         this._pendingEvaluations.clear();
+
+        if (this._appRefreshSourceId) {
+            try {
+                GLib.source_remove(this._appRefreshSourceId);
+            } catch (error) {
+                // The idle source may already have run or been removed.
+            }
+            this._appRefreshSourceId = 0;
+        }
 
         for (const record of this._windowSignals.values())
             this._disconnectSignals(record.window, record.signalIds);
@@ -684,12 +745,13 @@ export class WindowTracker extends EventEmitter {
     }
 
     _refreshEntryWorkspace(entry, window) {
-        let onAllWorkspaces, workspace;
+        let onAllWorkspaces, workspace, workspaceIndex;
         try {
             onAllWorkspaces = Boolean(window.is_on_all_workspaces());
             workspace = onAllWorkspaces
                 ? null
                 : window.get_workspace() ?? null;
+            workspaceIndex = workspace?.index() ?? -1;
         } catch (error) {
             return;
         }
@@ -697,7 +759,7 @@ export class WindowTracker extends EventEmitter {
         if (entry._setOnAllWorkspaces(onAllWorkspaces))
             this.emit('window-changed', entry, 'on-all-workspaces');
 
-        if (entry._setWorkspace(workspace))
+        if (entry._setWorkspace(workspace, workspaceIndex))
             this.emit('window-changed', entry, 'workspace');
     }
 
@@ -793,10 +855,31 @@ export class WindowTracker extends EventEmitter {
     }
 
     _onTrackedWindowsChanged() {
+        if (!this._active || this._appRefreshSourceId)
+            return;
+
+        // GNOME Shell emits tracked-windows-changed for title updates as well
+        // as application changes. Coalesce full refreshes into one idle pass.
+        this._appRefreshSourceId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._appRefreshSourceId = 0;
+            if (!this._active)
+                return GLib.SOURCE_REMOVE;
+
+            this._refreshTrackedApplications();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _refreshTrackedApplications() {
         if (!this._active)
             return;
 
-        for (const entry of this._entries.values()) {
+        for (const entry of [...this._entries.values()]) {
+            if (!this._active)
+                return;
+            if (this._entries.get(entry.id) !== entry)
+                continue;
+
             const app = this._getWindowApp(entry.window);
             if (entry._setApp(app))
                 this.emit('window-changed', entry, 'app');

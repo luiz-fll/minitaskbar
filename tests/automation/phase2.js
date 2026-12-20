@@ -282,6 +282,90 @@ async function runScenario() {
         'entry must be able to create an icon texture actor');
     iconActor.destroy();
 
+    // Simulated application refresh with an unchanged app id. App/icon
+    // replacement is difficult to trigger directly through the public API, so
+    // exercise the tracker's coalesced refresh path with stand-in Shell.Apps.
+    await Scripting.waitLeisure();
+    events.clear();
+    const originalGetWindowApp = tracker._getWindowApp;
+    const simulatedAppId = alphaEntry.appId;
+    const simulatedAppName = alphaEntry.appName;
+    let simulatedIcon = Gio.ThemedIcon.new('test-icon-one');
+    let simulatedApp = {
+        get_id: () => simulatedAppId,
+        get_name: () => simulatedAppName,
+        get_icon: () => simulatedIcon,
+    };
+
+    tracker._getWindowApp = () => simulatedApp;
+    // Two synchronous notifications must coalesce into one app event.
+    tracker._onTrackedWindowsChanged();
+    tracker._onTrackedWindowsChanged();
+    await waitFor(() =>
+        alphaEntry.app === simulatedApp &&
+        events.changed.some(event =>
+            event.id === alphaEntry.id && event.property === 'app'),
+    'simulated app object refresh');
+    await Scripting.waitLeisure();
+    assert(events.changed.filter(event =>
+        event.id === alphaEntry.id && event.property === 'app').length === 1,
+    'tracked-windows-changed refreshes must be coalesced');
+    assert(alphaEntry.icon.equal(simulatedIcon),
+        'entry must snapshot the refreshed app icon');
+
+    // A changed icon with the same app object and id must also notify.
+    events.clear();
+    simulatedIcon = Gio.ThemedIcon.new('test-icon-two');
+    tracker._onTrackedWindowsChanged();
+    await waitFor(() =>
+        alphaEntry.icon.equal(simulatedIcon) &&
+        events.changed.some(event =>
+            event.id === alphaEntry.id && event.property === 'app'),
+    'simulated app icon refresh');
+    assert(events.changed.filter(event =>
+        event.id === alphaEntry.id && event.property === 'app').length === 1,
+    'changed icon must emit window-changed(app) once');
+
+    // Refreshing with identical metadata must not emit a spurious event.
+    events.clear();
+    tracker._onTrackedWindowsChanged();
+    await Scripting.sleep(150);
+    await Scripting.waitLeisure();
+    assert(!events.changed.some(event =>
+        event.id === alphaEntry.id && event.property === 'app'),
+    'unchanged app metadata must not emit window-changed(app)');
+
+    // A different app object with identical id/name/icon still matters because
+    // Shell.App icon actors bind to that object.
+    events.clear();
+    const replacementApp = {
+        get_id: () => simulatedAppId,
+        get_name: () => simulatedAppName,
+        get_icon: () => simulatedIcon,
+    };
+    simulatedApp = replacementApp;
+    tracker._onTrackedWindowsChanged();
+    await waitFor(() =>
+        alphaEntry.app === replacementApp &&
+        events.changed.some(event =>
+            event.id === alphaEntry.id && event.property === 'app'),
+    'simulated app object identity replacement');
+    assert(events.changed.filter(event =>
+        event.id === alphaEntry.id && event.property === 'app').length === 1,
+    'new Shell.App object must emit window-changed(app) once');
+
+    tracker._getWindowApp = originalGetWindowApp;
+    events.clear();
+    tracker._onTrackedWindowsChanged();
+    await waitFor(() =>
+        alphaEntry.app !== replacementApp &&
+        alphaEntry.appId === expectedApp.get_id(),
+    'real application association restored');
+    await Scripting.waitLeisure();
+    assert(events.changed.some(event =>
+        event.id === alphaEntry.id && event.property === 'app'),
+    'restoring the real app must emit window-changed(app)');
+
     // ---------------------------------------------------------------------
     // New window creation and deduplication
     // ---------------------------------------------------------------------
@@ -394,6 +478,47 @@ async function runScenario() {
     'Beta workspace change');
     assert(tracker.windowCount === 2,
         'multiple off-workspace windows must remain tracked');
+
+    // A workspace reorder keeps the same Meta.Workspace object but changes its
+    // index; every affected entry must refresh and emit a workspace change.
+    events.clear();
+    const reorderedWorkspace = tracker.getEntry(alphaWindow).workspace;
+    assert(reorderedWorkspace === otherWorkspace &&
+        tracker.getEntry(betaWindow).workspace === reorderedWorkspace,
+    'both windows must be on the workspace being reordered');
+    const originalWorkspaceIndex = reorderedWorkspace.index();
+    const temporaryWorkspaceIndex = originalWorkspaceIndex === 0 ? 1 : 0;
+    assert(temporaryWorkspaceIndex < tracker.workspaceCount,
+        'headless test needs a second workspace index for reorder');
+    global.workspace_manager.reorder_workspace(
+        reorderedWorkspace, temporaryWorkspaceIndex);
+    await waitFor(() =>
+        reorderedWorkspace.index() === temporaryWorkspaceIndex &&
+        tracker.getEntry(alphaWindow)?.workspaceIndex ===
+            temporaryWorkspaceIndex &&
+        tracker.getEntry(betaWindow)?.workspaceIndex ===
+            temporaryWorkspaceIndex,
+    'workspace reorder refreshes tracked workspace indices');
+    assert(tracker.getEntry(alphaWindow).workspace === reorderedWorkspace,
+        'workspace reorder must keep the same Meta.Workspace object');
+    assert(events.workspaceChanges.length > 0,
+        'workspace reorder must emit workspaces-changed');
+    assert(events.changed.some(event =>
+        event.id === alphaEntry.id && event.property === 'workspace'),
+    'workspace reorder must emit window-changed(workspace) for Alpha');
+    assert(events.changed.some(event =>
+        event.id === betaEntry.id && event.property === 'workspace'),
+    'workspace reorder must emit window-changed(workspace) for Beta');
+
+    global.workspace_manager.reorder_workspace(
+        reorderedWorkspace, originalWorkspaceIndex);
+    await waitFor(() =>
+        reorderedWorkspace.index() === originalWorkspaceIndex &&
+        tracker.getEntry(alphaWindow)?.workspaceIndex ===
+            originalWorkspaceIndex &&
+        tracker.getEntry(betaWindow)?.workspaceIndex ===
+            originalWorkspaceIndex,
+    'workspace order restored');
 
     events.clear();
     alphaWindow.stick();
@@ -528,6 +653,32 @@ async function runScenario() {
         !entry.window.is_override_redirect()),
     'tracked entries must exclude skip-taskbar and override-redirect windows');
 
+    // GNOME can focus an excluded transient dialog. The tracker must reflect
+    // actual GNOME focus, report no eligible focused entry, and never
+    // synthesize focus on the dialog's parent.
+    events.clear();
+    dialogWindow.activate(global.get_current_time());
+    await waitFor(() =>
+        global.display.focus_window?.get_id() === dialogWindow.get_id(),
+    'transient modal dialog focused by GNOME');
+    await Scripting.waitLeisure();
+    assert(tracker.focusedWindow?.get_id() === dialogWindow.get_id(),
+        'focusedWindow must report the excluded GNOME focus window');
+    assert(tracker.focusedEntry === null,
+        'focused excluded dialog must leave focusedEntry null');
+    assert(tracker.entries.every(entry => !entry.focused),
+        'no tracked entry may be marked focused while a dialog is focused');
+
+    // Closing the focused dialog returns focus to an eligible window.
+    dialogWindow.delete(global.get_current_time());
+    await waitFor(() => findWindowByTitle('Phase2 Dialog') === null,
+        'transient modal dialog closed');
+    await waitFor(() =>
+        tracker.focusedEntry !== null &&
+        tracker.focusedEntry.id ===
+            tracker.getEntry(global.display.focus_window)?.id,
+    'focus recovered on an eligible window after dialog closure');
+
     stopClient(gammaProc);
     await waitFor(() =>
         findWindowByTitle('Phase2 Parent') === null &&
@@ -579,6 +730,20 @@ async function runScenario() {
         'standalone dialog should have no transient parent');
     assert(!dialogTypeEntry.window.is_skip_taskbar(),
         'standalone dialog should not skip taskbar');
+
+    // A standalone modal dialog has no transient parent and remains eligible.
+    betaWindowNow.set_type(Meta.WindowType.MODAL_DIALOG);
+    const standaloneModalEntry = await waitForEntry(
+        tracker, betaWindowNow, 'standalone MODAL_DIALOG eligible');
+    assert(standaloneModalEntry.window.get_window_type() ===
+        Meta.WindowType.MODAL_DIALOG,
+    'window type should be MODAL_DIALOG');
+    assert(standaloneModalEntry.window.get_transient_for() === null,
+        'standalone modal dialog should have no transient parent');
+    assert(!standaloneModalEntry.window.is_skip_taskbar(),
+        'standalone modal dialog should not skip taskbar');
+    assert(standaloneModalEntry.id === betaEntryNow.id,
+        'standalone modal dialog must keep the same entry identity');
 
     betaWindowNow.set_type(Meta.WindowType.NORMAL);
     await waitFor(() => {

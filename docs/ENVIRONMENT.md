@@ -75,10 +75,17 @@ The Phase 2 tracking test (`tests/automation/phase2.js`) uses
 the isolated headless session, to create real windows, change titles, create a
 transient dialog, and close windows. It verifies existing/new window discovery,
 destruction, titles, applications/icons, focus, workspace and all-workspaces
-tracking, eligibility filtering, dynamic skip-taskbar/window-type transitions,
-deduplication, and teardown across disable/re-enable cycles. The test clients
-connect only to the headless shell's private Wayland display and are terminated
-before the test exits. See `docs/WINDOW_TRACKING.md` for the policy and API.
+tracking, workspace reorder updates, eligibility filtering, dynamic
+skip-taskbar/window-type transitions, focus on excluded dialogs, deduplication,
+and teardown across disable/re-enable cycles. The test clients connect only to
+the headless shell's private Wayland display and are terminated before the test
+exits. See `docs/WINDOW_TRACKING.md` for the policy and API.
+
+The Phase 3 ordering test (`tests/automation/phase3.js`) uses the same isolated
+client to verify authoritative initial ordering by stable sequence, append and
+remove behavior, focus preservation, overflow-to-front activation, drag
+reordering, and persistent leftward pill-expansion displacement, plus teardown
+and fresh re-seeding on re-enable. See `docs/WINDOW_ORDERING.md`.
 
 ### Known limitations and noise
 

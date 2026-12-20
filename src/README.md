@@ -20,5 +20,8 @@ Phase 2 adds `windowTracker.js` (`WindowTracker` and `WindowEntry`), which
 discovers eligible windows and tracks lifecycle, focus, title, workspace,
 window-state, and application-association changes. See
 `docs/WINDOW_TRACKING.md`.
+Phase 3 adds `windowOrder.js` (`WindowOrder`), the single authoritative ordered
+array consumed by later taskbar, layout, and overflow components. See
+`docs/WINDOW_ORDERING.md`.
 Pack the project with `--extra-source=src` so GNOME Shell can import these
 modules.
