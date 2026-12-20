@@ -1,0 +1,23 @@
+/*
+ * Compact horizontal padding for individual taskbar items. The outer panel
+ * button already provides panel-level padding; each item only needs enough
+ * room for its hover/checked highlight around the icon.
+ */
+#panel .gnome-minitaskbar-item {
+  -natural-hpadding: 5px;
+  -minimum-hpadding: 5px;
+}
+
+/* Small gap between individual window items. */
+.gnome-minitaskbar-items {
+  spacing: 2px;
+}
+
+/*
+ * Icons are created with an explicit pixel size derived from the panel font,
+ * so no icon-size rule is needed here. The style class is kept as the stable
+ * hook for later focus-pill and tooltip styling.
+ */
+.gnome-minitaskbar-icon {
+  margin: 0;
+}

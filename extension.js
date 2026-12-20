@@ -31,7 +31,7 @@ export default class MiniTaskbarExtension extends Extension {
             order = new WindowOrder(tracker);
             this._order = order;
 
-            indicator = new TaskbarIndicator();
+            indicator = new TaskbarIndicator(tracker, order);
             this._indicator = indicator;
 
             Main.panel.addToStatusArea(

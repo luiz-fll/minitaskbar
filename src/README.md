@@ -23,5 +23,9 @@ window-state, and application-association changes. See
 Phase 3 adds `windowOrder.js` (`WindowOrder`), the single authoritative ordered
 array consumed by later taskbar, layout, and overflow components. See
 `docs/WINDOW_ORDERING.md`.
+Phase 4 adds `taskbar.js` (`Taskbar`, the container synced to `WindowOrder`) and
+`windowButton.js` (`WindowButton`, one icon button per eligible window), plus
+`stylesheet.css` for panel-native item styling. See
+`docs/TASKBAR_RENDERING.md`.
 Pack the project with `--extra-source=src` so GNOME Shell can import these
 modules.

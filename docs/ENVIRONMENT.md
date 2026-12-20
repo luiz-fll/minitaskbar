@@ -87,6 +87,16 @@ remove behavior, focus preservation, overflow-to-front activation, drag
 reordering, and persistent leftward pill-expansion displacement, plus teardown
 and fresh re-seeding on re-enable. See `docs/WINDOW_ORDERING.md`.
 
+The Phase 4 rendering test (`tests/automation/phase4.js`) verifies that the
+taskbar renders one icon button per eligible window in authoritative order,
+keeps the panel height unchanged, reflects focus through the panel `:checked`
+state, appends/removes/reorders actors with the order model, keeps windows from
+other workspaces visible, follows title changes, recreates icon actors on
+application/icon refresh, loads the extension stylesheet, and tears every actor
+down on disable. Pointer hover cannot be exercised headlessly; the test verifies
+the native `panel-button` hover setup structurally. See
+`docs/TASKBAR_RENDERING.md`.
+
 ### Known limitations and noise
 
 - The wrapper uses the test tool's default 1280x720 virtual monitor unless

@@ -11,16 +11,16 @@ See `SPECIFICATION.md` for the functional specification and
 
 ## Status
 
-Phases 0–3 are complete. The extension discovers and tracks eligible windows
-across workspaces and maintains one authoritative ordered window array for the
-future taskbar and overflow views. Ordering supports appending new windows,
-removal, manual drag reordering, overflow activation to front, and persistent
-displacement from leftward pill expansion. The panel placeholder remains empty;
-taskbar rendering begins in Phase 4.
+Phases 0–4 are complete. The extension discovers and tracks eligible windows
+across workspaces, maintains one authoritative ordered window array, and
+renders one taskbar icon button per eligible window in the top panel. Focused
+and inactive states plus native panel hover feedback are wired; the focus pill,
+title marquee, tooltip, pointer actions, and overflow menu come in later
+phases.
 
 See `docs/WINDOW_TRACKING.md` for the window filtering policy, tracker API,
-events, and limitations, and `docs/WINDOW_ORDERING.md` for the authoritative
-ordering model.
+events, and limitations, `docs/WINDOW_ORDERING.md` for the authoritative
+ordering model, and `docs/TASKBAR_RENDERING.md` for the rendered taskbar.
 
 ## Project structure
 
@@ -75,6 +75,9 @@ gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
     --extension dist/gnome-minitaskbar@local.shell-extension.zip \
     tests/automation/phase3.js
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase4.js
 ```
 
 Additional automation scripts can be loaded the same way:

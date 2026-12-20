@@ -417,14 +417,14 @@ If a feature cannot be tested in the current environment, mark it as implemented
 
 ### Phase 4 — Basic taskbar rendering
 
-- [ ] Implement the taskbar container.
-- [ ] Implement individual window buttons.
-- [ ] Display one icon per eligible window.
-- [ ] Match panel icon dimensions.
-- [ ] Display all windows independently of workspace.
-- [ ] Implement the focused and inactive visual states.
-- [ ] Implement basic hover feedback.
-- [ ] Verify that the taskbar does not change panel height.
+- [x] Implement the taskbar container.
+- [x] Implement individual window buttons.
+- [x] Display one icon per eligible window.
+- [x] Match panel icon dimensions.
+- [x] Display all windows independently of workspace.
+- [x] Implement the focused and inactive visual states.
+- [x] Implement basic hover feedback.
+- [x] Verify that the taskbar does not change panel height.
 
 **Deliverable:** A functional taskbar showing all eligible windows as individual icons.
 
