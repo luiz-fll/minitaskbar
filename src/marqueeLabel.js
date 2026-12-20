@@ -1,6 +1,8 @@
-import Clutter from 'gi://Clutter';
+import cairo from 'cairo';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
+import PangoCairo from 'gi://PangoCairo';
 import St from 'gi://St';
 
 const TICK_INTERVAL_MS = 16;
@@ -8,16 +10,15 @@ const TICK_INTERVAL_MS = 16;
 /**
  * Horizontally clipped single-line title with continuous marquee scrolling.
  *
- * Two copies of the text are laid out with a blank gap between them. The
- * inner box is translated from 0 to -(text width + gap), at which point the
- * second copy occupies exactly the starting position of the first, so
- * restarting at 0 is seamless and has no pause.
+ * The title is drawn with Cairo/Pango into an St.DrawingArea. Two copies are
+ * painted one period apart (text width plus a blank gap), so the loop is
+ * seamless with no pause and no jump at the wrap point.
  *
- * Edge fading is drawn by two gradient overlays whose color matches the
- * surface behind the title. The owner supplies that color through
- * `setFadeColor()`.
+ * Edge fading is a true alpha gradient applied as a mask to the drawn text,
+ * not an overlay colored like the background. It therefore blends correctly
+ * over the pill, the panel, and the transparent overview panel.
  */
-export class MarqueeLabel extends St.Widget {
+export class MarqueeLabel extends St.DrawingArea {
     static {
         GObject.registerClass(this);
     }
@@ -40,7 +41,8 @@ export class MarqueeLabel extends St.Widget {
         super({
             style_class: 'gnome-minitaskbar-title-viewport',
             clip_to_allocation: true,
-            y_align: Clutter.ActorAlign.CENTER,
+            width,
+            height,
         });
 
         this._viewportWidth = width;
@@ -50,45 +52,17 @@ export class MarqueeLabel extends St.Widget {
         this._text = '';
         this._textWidth = 0;
         this._period = 0;
+        this._offset = 0;
         this._enabled = false;
         this._sourceId = 0;
         this._startUs = 0;
         this._destroyed = false;
+        this._textColor = null;
 
-        this.set_size(width, height);
-
-        this._box = new St.BoxLayout({
-            y_align: Clutter.ActorAlign.CENTER,
+        this.connect('style-changed', () => {
+            this._textColor = null;
         });
-        this.add_child(this._box);
-
-        this._label = new St.Label({
-            style_class: 'gnome-minitaskbar-title',
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        this._repeat = new St.Label({
-            style_class: 'gnome-minitaskbar-title',
-            y_align: Clutter.ActorAlign.CENTER,
-            margin_left: gap,
-        });
-        this._box.add_child(this._label);
-        this._box.add_child(this._repeat);
-
-        this._leftFade = new St.Widget({
-            style_class: 'gnome-minitaskbar-title-fade',
-            reactive: false,
-        });
-        this._rightFade = new St.Widget({
-            style_class: 'gnome-minitaskbar-title-fade',
-            reactive: false,
-        });
-        this._leftFade.set_size(fadeWidth, height);
-        this._rightFade.set_size(fadeWidth, height);
-        this._rightFade.set_position(width - fadeWidth, 0);
-        this.add_child(this._leftFade);
-        this.add_child(this._rightFade);
-        this._leftFade.hide();
-        this._rightFade.hide();
+        this.connect('repaint', () => this._onRepaint());
     }
 
     /** @returns {number} fixed viewport width */
@@ -116,6 +90,11 @@ export class MarqueeLabel extends St.Widget {
         return this._gap;
     }
 
+    /** @returns {number} width of each edge fade */
+    get fadeWidth() {
+        return this._fadeWidth;
+    }
+
     /** @returns {boolean} whether the marquee timeout is running */
     get scrolling() {
         return this._sourceId !== 0;
@@ -123,22 +102,12 @@ export class MarqueeLabel extends St.Widget {
 
     /** @returns {number} current scroll offset in pixels */
     get offset() {
-        return this._destroyed ? 0 : -this._box.translation_x;
+        return this._offset;
     }
 
-    /** @returns {boolean} whether edge fades are currently shown */
+    /** @returns {boolean} whether edge fades are currently drawn */
     get fadesVisible() {
-        return this._destroyed ? false : this._leftFade.visible;
-    }
-
-    /** @returns {St.Widget | null} left edge fade actor */
-    get leftFade() {
-        return this._destroyed ? null : this._leftFade;
-    }
-
-    /** @returns {St.Widget | null} right edge fade actor */
-    get rightFade() {
-        return this._destroyed ? null : this._rightFade;
+        return this._enabled && this._textWidth > this._viewportWidth;
     }
 
     /**
@@ -153,8 +122,6 @@ export class MarqueeLabel extends St.Widget {
             return;
 
         this._text = value;
-        this._label.text = value;
-        this._repeat.text = value;
         this._restart();
     }
 
@@ -175,40 +142,15 @@ export class MarqueeLabel extends St.Widget {
         this._restart();
     }
 
-    /**
-     * Set the color behind the title so edge fades blend into it.
-     *
-     * @param {object} color - object with red/green/blue in the 0-255 range
-     */
-    setFadeColor({red = 0, green = 0, blue = 0} = {}) {
-        if (this._destroyed)
-            return;
-
-        const rgba = alpha =>
-            `rgba(${red}, ${green}, ${blue}, ${alpha})`;
-
-        this._leftFade.set_style(
-            'background-gradient-direction: horizontal;' +
-            `background-gradient-start: ${rgba(1)};` +
-            `background-gradient-end: ${rgba(0)};`);
-        this._rightFade.set_style(
-            'background-gradient-direction: horizontal;' +
-            `background-gradient-start: ${rgba(0)};` +
-            `background-gradient-end: ${rgba(1)};`);
-    }
-
     destroy() {
         if (this._destroyed)
             return;
 
-        // Only cancel the timer here. Touching the actors (resetting the
-        // translation or hiding fades) would queue another relayout that can
-        // outlive the destroyed subtree and trigger Clutter allocation
-        // criticals during teardown.
         if (this._sourceId) {
             GLib.source_remove(this._sourceId);
             this._sourceId = 0;
         }
+        this._offset = 0;
         this._destroyed = true;
         super.destroy();
     }
@@ -219,16 +161,35 @@ export class MarqueeLabel extends St.Widget {
         if (!this._enabled || this._text === '')
             return;
 
-        const [, textWidth] = this._label.get_preferred_width(-1);
-        this._textWidth = textWidth;
-        this._period = textWidth + this._gap;
+        this._measure();
+        this._start();
+    }
 
-        if (textWidth <= this._viewportWidth)
+    _measure() {
+        try {
+            const context = this.create_pango_context();
+            if (!context)
+                return;
+
+            const layout = new Pango.Layout({context});
+            layout.set_font_description(this.get_theme_node().get_font());
+            layout.set_text(this._text, -1);
+            const [textWidth] = layout.get_pixel_size();
+
+            this._textWidth = textWidth;
+            this._period = textWidth + this._gap;
+        } catch (error) {
+            // The widget may not be styled yet; the repaint path retries.
+        }
+    }
+
+    _start() {
+        if (this._sourceId || !this._enabled ||
+            this._textWidth <= this._viewportWidth || this._period <= 0) {
             return;
+        }
 
-        this._leftFade.show();
-        this._rightFade.show();
-
+        this._offset = 0;
         this._startUs = GLib.get_monotonic_time();
         this._sourceId = GLib.timeout_add(
             GLib.PRIORITY_DEFAULT, TICK_INTERVAL_MS, () => {
@@ -237,19 +198,108 @@ export class MarqueeLabel extends St.Widget {
             });
     }
 
-    _tick() {
-        const elapsed = (GLib.get_monotonic_time() - this._startUs) / 1e6;
-        this._box.translation_x = -((elapsed * this._speed) % this._period);
-    }
-
     _stop() {
         if (this._sourceId) {
             GLib.source_remove(this._sourceId);
             this._sourceId = 0;
         }
 
-        this._box.translation_x = 0;
-        this._leftFade.hide();
-        this._rightFade.hide();
+        this._offset = 0;
+        this.queue_repaint();
+    }
+
+    _tick() {
+        const elapsed = (GLib.get_monotonic_time() - this._startUs) / 1e6;
+        this._offset = (elapsed * this._speed) % this._period;
+        this.queue_repaint();
+    }
+
+    _onRepaint() {
+        if (this._destroyed || this._text === '')
+            return;
+
+        const cr = this.get_context();
+        try {
+            this._draw(cr);
+        } finally {
+            cr.$dispose();
+        }
+    }
+
+    /**
+     * St.DrawingArea does not declare a color of its own, and an unset color
+     * resolves to fully transparent rather than inheriting. Walk the ancestry
+     * until a widget with an actual color is found, falling back to white.
+     *
+     * @returns {object} color with red/green/blue/alpha in the 0-255 range
+     */
+    _getTextColor() {
+        if (this._textColor)
+            return this._textColor;
+
+        for (let actor = this; actor; actor = actor.get_parent()) {
+            try {
+                const color = actor.get_theme_node().get_color('color');
+                if (color.alpha > 0) {
+                    this._textColor = color;
+                    return color;
+                }
+            } catch (error) {
+                // Keep walking up the ancestry.
+            }
+        }
+
+        this._textColor = {red: 255, green: 255, blue: 255, alpha: 255};
+        return this._textColor;
+    }
+
+    _draw(cr) {
+        const width = this.get_width();
+        const height = this.get_height();
+        if (width <= 0 || height <= 0)
+            return;
+
+        const themeNode = this.get_theme_node();
+        const layout = PangoCairo.create_layout(cr);
+        layout.set_font_description(themeNode.get_font());
+        layout.set_text(this._text, -1);
+
+        const [textWidth, textHeight] = layout.get_pixel_size();
+        if (textWidth !== this._textWidth) {
+            this._textWidth = textWidth;
+            this._period = textWidth + this._gap;
+            // A repaint is the first point where the real font is known.
+            this._start();
+        }
+
+        const color = this._getTextColor();
+        cr.setSourceRGBA(
+            color.red / 255, color.green / 255, color.blue / 255,
+            color.alpha / 255);
+
+        const y = Math.round((height - textHeight) / 2);
+
+        if (!this._enabled || textWidth <= width) {
+            cr.moveTo(0, y);
+            PangoCairo.show_layout(cr, layout);
+            return;
+        }
+
+        cr.pushGroup();
+        for (const x of [-this._offset, -this._offset + this._period]) {
+            cr.moveTo(x, y);
+            PangoCairo.show_layout(cr, layout);
+        }
+        const text = cr.popGroup();
+
+        const edge = this._fadeWidth / width;
+        const gradient = new cairo.LinearGradient(0, 0, width, 0);
+        gradient.addColorStopRGBA(0, 1, 1, 1, 0);
+        gradient.addColorStopRGBA(edge, 1, 1, 1, 1);
+        gradient.addColorStopRGBA(1 - edge, 1, 1, 1, 1);
+        gradient.addColorStopRGBA(1, 1, 1, 1, 0);
+
+        cr.setSource(text);
+        cr.mask(gradient);
     }
 }

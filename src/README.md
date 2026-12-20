@@ -33,5 +33,11 @@ pill and hover tooltip. See `docs/TASKBAR_RENDERING.md`.
 Phase 6 adds `windowContextMenu.js` (`WindowContextMenu` and
 `WorkspaceMenuItem`) and extends `WindowButton`/`Taskbar` with click actions and
 the right-click context menu. See `docs/TASKBAR_RENDERING.md`.
+Phase 7 adds `overflowMenu.js` (`OverflowMenu` and `OverflowWindowItem`) and
+extends `Taskbar` with available-width calculation, item/overflow distribution,
+and the overflow button. See `docs/TASKBAR_RENDERING.md`.
+Phase 8 extends `Taskbar` and `WindowButton` with dynamic pill expansion,
+focused-window priority, persistent leftward reordering, and geometry-driven
+layout recalculation. See `docs/TASKBAR_RENDERING.md`.
 Pack the project with `--extra-source=src` so GNOME Shell can import these
 modules.

@@ -216,8 +216,20 @@ async function runScenario() {
     assert(!betaButton.marquee.visible && !gammaButton.marquee.visible,
         'only the focused window may show its title viewport');
 
+    await waitFor(() => alphaButton.get_height() === Main.panel.height,
+        'focused pill fills the panel height');
+
     const pillWidth = alphaButton.get_width();
     const pillHeight = alphaButton.get_height();
+    assert(alphaButton.get_theme_node().get_background_color().alpha === 0,
+        'focused pill highlight must come from the theme shadow, not a background');
+    const activities = Main.panel.statusArea.activities;
+    const paintedHeight = alphaButton.get_height() -
+        2 * alphaButton.get_theme_node().get_border_width(0);
+    const activitiesPaintedHeight = activities.get_height() -
+        2 * activities.get_theme_node().get_border_width(0);
+    assert(paintedHeight === activitiesPaintedHeight,
+        `focused pill highlight height ${paintedHeight} must match panel pill ${activitiesPaintedHeight}`);
     assert(pillWidth > alphaButton.iconSize,
         'focused pill must be wider than its icon');
     assert(Main.panel.height === baselinePanelHeight,
@@ -237,12 +249,8 @@ async function runScenario() {
         'marquee text must follow the title change');
     assert(alphaMarquee.fadesVisible,
         'scrolling title must show both edge fades');
-    assert(alphaMarquee.leftFade.get_style()
-        .includes('background-gradient-direction'),
-    'left edge fade must use a gradient');
-    assert(alphaMarquee.rightFade.get_style()
-        .includes('background-gradient-direction'),
-    'right edge fade must use a gradient');
+    assert(alphaMarquee.fadeWidth > 0,
+        'edge fade must have a positive width');
     assert(alphaMarquee.period === alphaMarquee.textWidth + alphaMarquee.gap,
         'marquee period must be text width plus the blank gap');
     assert(alphaButton.get_width() === pillWidth,
@@ -287,19 +295,48 @@ async function runScenario() {
     // ---------------------------------------------------------------------
     gammaButton.showTooltip();
     await Scripting.waitLeisure();
-    assert(gammaButton.tooltipActor !== null,
+    const gammaTooltip = gammaButton.tooltipActor;
+    assert(gammaTooltip !== null,
         'focused window must show a tooltip');
-    assert(gammaButton.tooltipActor.get_parent() === Main.uiGroup,
+    assert(Main.uiGroup.contains(gammaTooltip),
         'tooltip must live in the shell UI group');
-    assert(gammaButton.tooltipActor.text === GAMMA_TITLE,
+    assert(gammaTooltip.text === GAMMA_TITLE,
         'tooltip must show the complete window title');
-    assert(gammaButton.tooltipActor.has_style_class_name(
-        'gnome-minitaskbar-tooltip'),
-    'tooltip must use the taskbar tooltip style');
-    assert(!gammaButton.tooltipActor.reactive,
+    assert(gammaTooltip.has_style_class_name('dash-label'),
+        'tooltip must reuse the native dash-label style');
+    assert(!gammaTooltip.reactive,
         'tooltip must not intercept pointer events');
 
-    const [, tooltipY] = gammaButton.tooltipActor.get_position();
+    const tooltipNode = gammaTooltip.get_theme_node();
+    const tooltipBackground = tooltipNode.get_background_color();
+    assert(tooltipBackground.red === 0 &&
+        tooltipBackground.green === 0 &&
+        tooltipBackground.blue === 0 &&
+        tooltipBackground.alpha > 0,
+    'native tooltip must have a dark background');
+    const tooltipForeground = tooltipNode.get_color('color');
+    assert(tooltipForeground.red === 255 &&
+        tooltipForeground.green === 255 &&
+        tooltipForeground.blue === 255,
+    'native tooltip must have white text');
+
+    const monitor = Main.layoutManager.primaryMonitor;
+    const [minTooltipWidth, naturalTooltipWidth] =
+        gammaTooltip.get_preferred_width(-1);
+    assert(naturalTooltipWidth > minTooltipWidth,
+        'long title natural width must exceed the padding-only minimum');
+    const [tooltipX, tooltipY] = gammaTooltip.get_position();
+    const [gammaButtonX] = gammaButton.get_transformed_position();
+    const [gammaButtonWidth] = gammaButton.get_transformed_size();
+    const expectedTooltipX = Math.max(monitor.x + 4,
+        Math.min(gammaButtonX + (gammaButtonWidth - naturalTooltipWidth) / 2,
+            monitor.x + monitor.width - naturalTooltipWidth - 4));
+    assert(Math.abs(tooltipX - Math.round(expectedTooltipX)) <= 1,
+        'tooltip must be centered/clamped using its natural width');
+    assert(tooltipX >= monitor.x + 4 &&
+        tooltipX + naturalTooltipWidth <= monitor.x + monitor.width - 4,
+    'long tooltip must stay inside the monitor');
+
     const [, panelY] = Main.panel.get_transformed_position();
     const [, panelHeight] = Main.panel.get_transformed_size();
     assert(tooltipY >= panelY + panelHeight,
@@ -312,9 +349,18 @@ async function runScenario() {
 
     alphaButton.showTooltip();
     await Scripting.waitLeisure();
-    assert(alphaButton.tooltipActor !== null &&
-        alphaButton.tooltipActor.visible,
-    'inactive window must show a tooltip too');
+    const alphaTooltip = alphaButton.tooltipActor;
+    assert(alphaTooltip !== null && alphaTooltip.visible,
+        'inactive window must show a tooltip too');
+    const [, alphaNaturalWidth] = alphaTooltip.get_preferred_width(-1);
+    const [alphaButtonX] = alphaButton.get_transformed_position();
+    const [alphaButtonWidth] = alphaButton.get_transformed_size();
+    const expectedAlphaX = Math.max(monitor.x + 4,
+        Math.min(alphaButtonX + (alphaButtonWidth - alphaNaturalWidth) / 2,
+            monitor.x + monitor.width - alphaNaturalWidth - 4));
+    const [alphaTooltipX] = alphaTooltip.get_position();
+    assert(Math.abs(alphaTooltipX - Math.round(expectedAlphaX)) <= 1,
+        'short tooltip must be centered');
     alphaButton.hideTooltip();
     await Scripting.waitLeisure();
 
@@ -325,12 +371,12 @@ async function runScenario() {
     await Scripting.waitLeisure();
     await Scripting.sleep(150);
     const gammaMarquee = gammaButton.marquee;
-    const gammaTooltip = gammaButton.tooltipActor;
-    assert(gammaMarquee.scrolling && gammaTooltip !== null,
+    const gammaTooltipBeforeDisable = gammaButton.tooltipActor;
+    assert(gammaMarquee.scrolling && gammaTooltipBeforeDisable !== null,
         'marquee and tooltip must be active before disable');
 
     let tooltipDestroyed = false;
-    gammaTooltip.connect('destroy', () => {
+    gammaTooltipBeforeDisable.connect('destroy', () => {
         tooltipDestroyed = true;
     });
     let gammaButtonDestroyed = false;

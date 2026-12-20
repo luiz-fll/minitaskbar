@@ -205,6 +205,11 @@ async function runScenario() {
     let {tracker, order} = objects;
     taskbar = objects.taskbar;
 
+    assert(objects.indicator.track_hover === false,
+        'taskbar indicator itself must not track hover');
+    assert(objects.indicator.get_theme_node().get_border_width(0) === 0,
+        'taskbar indicator must not add its own pill border');
+
     await waitFor(() => taskbar.get_n_children() === 3,
         'three pre-existing windows rendered');
     assertRendered(taskbar, order, 'initial render');
@@ -241,8 +246,10 @@ async function runScenario() {
         assert(button.iconActor !== null,
             `button ${button.entryId} must have an icon actor`);
         assert(Math.round(
-            button.get_theme_node().get_length('-natural-hpadding')) === 5,
-        `button ${button.entryId} must use the compact stylesheet padding`);
+            button.get_theme_node().get_horizontal_padding()) === 24,
+        `button ${button.entryId} must use standard panel horizontal padding`);
+        assert(button.get_height() === Main.panel.height,
+            `button ${button.entryId} hover pill must match panel height`);
     }
 
     // Focus state follows GNOME focus.

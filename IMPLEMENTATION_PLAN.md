@@ -409,7 +409,7 @@ If a feature cannot be tested in the current environment, mark it as implemented
 - [x] Move overflow-activated windows to the front.
 - [x] Implement the ordering operation required by leftward pill expansion.
 - [x] Preserve the relative order of displaced windows.
-- [x] Implement drag-and-drop reordering.
+- [x] Implement the drag-and-drop reordering operation (`moveToIndex`).
 - [x] Ensure all consumers use the same ordering model.
 - [x] Add tests for insertion, deletion, movement, and reordering.
 
@@ -456,42 +456,43 @@ If a feature cannot be tested in the current environment, mark it as implemented
 - [x] Implement the workspace submenu.
 - [x] Display the current workspace indicator.
 - [x] Implement workspace movement behavior.
+- [x] Wire pointer drag-and-drop reordering to the authoritative order.
 - [x] Verify focus behavior after minimizing and closing windows.
 
 **Deliverable:** Complete main taskbar interaction and context menu behavior.
 
 ### Phase 7 — Overflow menu
 
-- [ ] Implement dynamic calculation of available panel width.
-- [ ] Account for the overflow button's own width.
-- [ ] Determine which items fit in the main taskbar.
-- [ ] Implement the overflow button.
-- [ ] Implement the overflow popup.
-- [ ] Display an icon and title for every overflow window.
-- [ ] Implement continuous title marquee scrolling in overflow entries.
-- [ ] Implement individual close buttons.
-- [ ] Implement left-click activation.
-- [ ] Implement right-click activation.
-- [ ] Move activated overflow windows to the front of the authoritative array.
-- [ ] Animate the removal of closed overflow entries.
-- [ ] Ensure the menu always reflects the current array ordering.
+- [x] Implement dynamic calculation of available panel width.
+- [x] Account for the overflow button's own width.
+- [x] Determine which items fit in the main taskbar.
+- [x] Implement the overflow button.
+- [x] Implement the overflow popup.
+- [x] Display an icon and title for every overflow window.
+- [x] Implement continuous title marquee scrolling in overflow entries.
+- [x] Implement individual close buttons.
+- [x] Implement left-click activation.
+- [x] Implement right-click activation.
+- [x] Move activated overflow windows to the front of the authoritative array.
+- [x] Animate the removal of closed overflow entries.
+- [x] Ensure the menu always reflects the current array ordering.
 
 **Deliverable:** A fully functional overflow mechanism.
 
 ### Phase 8 — Dynamic layout and persistent pill reordering
 
-- [ ] Implement rightward pill expansion when sufficient space exists.
-- [ ] Implement leftward pill expansion when rightward expansion is not possible.
-- [ ] Calculate the number of preceding items that must be displaced.
-- [ ] Implement persistent reordering in the authoritative array.
-- [ ] Preserve the relative order of displaced items.
-- [ ] Move items that no longer fit into overflow.
-- [ ] Recalculate the layout after focus changes.
-- [ ] Recalculate the layout after window creation and destruction.
-- [ ] Recalculate the layout after manual reordering.
-- [ ] Recalculate the layout after monitor or panel geometry changes.
-- [ ] Test focus changes near the beginning, middle, and end of the sequence.
-- [ ] Test repeated focus changes when overflow is already present.
+- [x] Implement rightward pill expansion when sufficient space exists.
+- [x] Implement leftward pill expansion when rightward expansion is not possible.
+- [x] Calculate the number of preceding items that must be displaced.
+- [x] Implement persistent reordering in the authoritative array.
+- [x] Preserve the relative order of displaced items.
+- [x] Move items that no longer fit into overflow.
+- [x] Recalculate the layout after focus changes.
+- [x] Recalculate the layout after window creation and destruction.
+- [x] Recalculate the layout after manual reordering.
+- [x] Recalculate the layout after monitor or panel geometry changes.
+- [x] Test focus changes near the beginning, middle, and end of the sequence.
+- [x] Test repeated focus changes when overflow is already present.
 
 **Deliverable:** A dynamic layout in which the pill, taskbar array, and overflow remain consistent.
 

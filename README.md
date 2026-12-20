@@ -11,14 +11,14 @@ See `SPECIFICATION.md` for the functional specification and
 
 ## Status
 
-Phases 0–6 are complete. The extension discovers and tracks eligible windows
+Phases 0–8 are complete. The extension discovers and tracks eligible windows
 across workspaces, maintains one authoritative ordered window array, renders
-one taskbar item per eligible window, expands the focused window into a
-fixed-size pill with a continuously scrolling, edge-faded title, and shows a
-full-title tooltip below the panel on hover. Taskbar items now support
-left-click minimize/restore/activate and a right-click context menu with
-minimize/restore, maximize/unmaximize, close, and a move-to-workspace submenu.
-The overflow menu and coordinated animations come in later phases.
+taskbar items with a focused pill, scrolling edge-faded title, hover tooltip,
+click actions, drag-and-drop reordering, and a right-click context menu. The
+layout dynamically distributes items between the taskbar and an overflow menu,
+and the focused pill expands leftward with persistent array reordering when
+there is not enough room to the right. Coordinated animations come in the final
+phases.
 
 See `docs/WINDOW_TRACKING.md` for the window filtering policy, tracker API,
 events, and limitations, `docs/WINDOW_ORDERING.md` for the authoritative
@@ -87,6 +87,12 @@ gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
     --extension dist/gnome-minitaskbar@local.shell-extension.zip \
     tests/automation/phase6.js
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase7.js
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase8.js
 ```
 
 Additional automation scripts can be loaded the same way:

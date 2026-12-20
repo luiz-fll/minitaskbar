@@ -121,13 +121,33 @@ async function enableExtension() {
 function getObjects() {
     const extension = getExtension();
     const tracker = extension.stateObj?.windowTracker ?? null;
+    const order = extension.stateObj?.windowOrder ?? null;
     const indicator = Main.panel.statusArea[ROLE] ?? null;
     const taskbar = indicator?.taskbar ?? null;
 
     assert(tracker, 'extension does not expose an active window tracker');
+    assert(order, 'extension does not expose an active window order');
     assert(indicator, 'taskbar indicator is not in the panel');
     assert(taskbar, 'indicator does not expose the taskbar');
-    return {tracker, indicator, taskbar};
+    return {tracker, order, indicator, taskbar};
+}
+
+function assertTaskbarOrder(taskbar, order, label) {
+    const entries = order.entries;
+    assert(taskbar.get_n_children() === entries.length,
+        `${label}: taskbar child count must match order length`);
+
+    for (let index = 0; index < entries.length; index++) {
+        const button = taskbar.get_child_at_index(index);
+        assert(button.entryId === entries[index].id,
+            `${label}: actor at ${index} does not match order entry`);
+        assert(taskbar.getButtonById(entries[index].id) === button,
+            `${label}: button lookup by id failed at ${index}`);
+    }
+
+    const ids = taskbar.buttons.map(button => button.entryId);
+    assert(new Set(ids).size === ids.length,
+        `${label}: taskbar contains duplicate buttons`);
 }
 
 function findWindowByTitle(title) {
@@ -160,7 +180,7 @@ async function runScenario() {
     await Scripting.sleep(200);
 
     await enableExtension();
-    const {tracker, taskbar} = getObjects();
+    let {tracker, order, taskbar} = getObjects();
 
     const alphaEntry = tracker.getEntry(alphaWindow);
     const betaEntry = tracker.getEntry(betaWindow);
@@ -335,6 +355,62 @@ async function runScenario() {
         'moving a focused window must keep it focused');
 
     // ---------------------------------------------------------------------
+    // Drag-and-drop reordering through the pointer-drag signal path
+    // ---------------------------------------------------------------------
+    const dragButton = taskbar.buttons[0];
+    const dragId = dragButton.entryId;
+    const lastButton = taskbar.buttons[taskbar.buttons.length - 1];
+    const [lastX] = lastButton.get_transformed_position();
+    const [lastWidth] = lastButton.get_transformed_size();
+    const farRightX = lastX + lastWidth - 1;
+
+    dragButton.emit('drag-begin');
+    await Scripting.waitLeisure();
+    assert(taskbar.draggingId === dragId,
+        'drag begin must mark the dragged window');
+    assert(dragButton.has_style_class_name('gnome-minitaskbar-dragging'),
+        'drag begin must add the dragging style');
+
+    dragButton.emit('drag-update', farRightX);
+    await Scripting.waitLeisure();
+    assert(order.entries[order.length - 1].id === dragId,
+        'drag update must commit the new position to WindowOrder');
+    assertTaskbarOrder(taskbar, order, 'drag to the end');
+
+    const firstOtherButton = taskbar.buttons.find(
+        button => button.entryId !== dragId);
+    const [firstX] = firstOtherButton.get_transformed_position();
+    dragButton.emit('drag-update', firstX - 10);
+    await Scripting.waitLeisure();
+    assert(order.entries[0].id === dragId,
+        'dragging back to the start must reorder again');
+    assertTaskbarOrder(taskbar, order, 'drag back to the start');
+
+    dragButton.emit('drag-end');
+    await Scripting.waitLeisure();
+    assert(taskbar.draggingId === null,
+        'drag end must clear the drag state');
+    assert(!dragButton.has_style_class_name('gnome-minitaskbar-dragging'),
+        'drag end must remove the dragging style');
+
+    // Cancellation restores the sequence that existed before the drag.
+    const orderBeforeCancel = order.entries.map(entry => entry.id);
+    const cancelButton = taskbar.buttons[1];
+    cancelButton.emit('drag-begin');
+    cancelButton.emit('drag-update', farRightX);
+    await Scripting.waitLeisure();
+    assert(order.entries[order.length - 1].id === cancelButton.entryId,
+        'drag before cancellation must move the item');
+    cancelButton.emit('drag-cancel');
+    await Scripting.waitLeisure();
+    assert(order.entries.map(entry => entry.id).join(',') ===
+        orderBeforeCancel.join(','),
+    'drag cancellation must restore the original sequence');
+    assert(taskbar.draggingId === null,
+        'drag cancellation must clear the drag state');
+    assertTaskbarOrder(taskbar, order, 'after drag cancellation');
+
+    // ---------------------------------------------------------------------
     // Close action
     // ---------------------------------------------------------------------
     gammaButton.emit('context-menu-requested');
@@ -347,9 +423,35 @@ async function runScenario() {
         'closed window button removed');
 
     // ---------------------------------------------------------------------
-    // Teardown with an open menu
+    // Teardown during an active drag
     // ---------------------------------------------------------------------
-    betaButton.emit('context-menu-requested');
+    const dragTeardownButton = taskbar.buttons[0];
+    dragTeardownButton.emit('drag-begin');
+    await Scripting.waitLeisure();
+    assert(taskbar.draggingId === dragTeardownButton.entryId,
+        'drag must be active before teardown');
+    const taskbarDuringDrag = taskbar;
+
+    await disableExtension();
+    assert(taskbarDuringDrag.draggingId === null,
+        'disable must clear the active drag state');
+    assert(!(ROLE in Main.panel.statusArea),
+        'indicator must be removed from the panel');
+
+    // ---------------------------------------------------------------------
+    // Teardown with an open context menu
+    // ---------------------------------------------------------------------
+    await enableExtension();
+    ({tracker, order, taskbar} = getObjects());
+    await waitFor(() => taskbar.get_n_children() === 2,
+        're-enable after drag teardown');
+    assertTaskbarOrder(taskbar, order, 'after drag teardown re-enable');
+
+    const betaButtonNow = taskbar.getButtonById(
+        tracker.getEntry(betaWindow).id);
+    assert(betaButtonNow, 'Beta button must exist after re-enable');
+
+    betaButtonNow.emit('context-menu-requested');
     await Scripting.waitLeisure();
     const menuToDestroy = taskbar.contextMenu;
     assert(menuToDestroy, 'context menu must exist before disable');

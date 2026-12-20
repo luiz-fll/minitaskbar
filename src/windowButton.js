@@ -13,6 +13,7 @@ const MARQUEE_GAP_IN_ICONS = 1.5;
 const MARQUEE_SPEED_PX_PER_SECOND = 30;
 const FADE_WIDTH = 10;
 const TOOLTIP_GAP = 6;
+const ICON_TITLE_SPACING = 6;
 
 /**
  * One taskbar item representing a single eligible window.
@@ -27,6 +28,10 @@ export class WindowButton extends St.Button {
         GObject.registerClass({
             Signals: {
                 'context-menu-requested': {},
+                'drag-begin': {},
+                'drag-update': {param_types: [GObject.TYPE_DOUBLE]},
+                'drag-end': {},
+                'drag-cancel': {},
             },
         }, this);
     }
@@ -41,6 +46,8 @@ export class WindowButton extends St.Button {
             can_focus: false,
             reactive: true,
             track_hover: true,
+            y_expand: true,
+            y_align: Clutter.ActorAlign.FILL,
             accessible_name: entry.title,
             name: `gnome-minitaskbar-window-${entry.id}`,
         });
@@ -49,11 +56,16 @@ export class WindowButton extends St.Button {
         this._iconSize = iconSize;
         this._iconActor = null;
         this._tooltip = null;
+        this._dragging = false;
+        this._suppressClick = false;
 
         this._contentBox = new St.BoxLayout({
             y_align: Clutter.ActorAlign.CENTER,
         });
         this.add_child(this._contentBox);
+
+        this._contentSpacer = new St.Widget({width: ICON_TITLE_SPACING});
+        this._contentBox.add_child(this._contentSpacer);
 
         this._marquee = new MarqueeLabel({
             width: Math.round(iconSize * TITLE_WIDTH_IN_ICONS),
@@ -62,7 +74,6 @@ export class WindowButton extends St.Button {
             speed: MARQUEE_SPEED_PX_PER_SECOND,
             fadeWidth: FADE_WIDTH,
         });
-        this._marquee.setFadeColor(this._getPanelBackgroundColor());
         this._contentBox.add_child(this._marquee);
 
         this._syncIcon();
@@ -73,6 +84,20 @@ export class WindowButton extends St.Button {
         this.connect('clicked', () => this._onClicked());
         this.connect('button-press-event', (_actor, event) =>
             this._onButtonPress(event));
+
+        // The pan gesture provides drag thresholding and keeps receiving
+        // motion after the pointer leaves the button. Reordering itself is
+        // committed to WindowOrder by the owning Taskbar.
+        this._dragGesture = new Clutter.PanGesture();
+        this._dragGesture.set_begin_threshold(8);
+        this._dragGesture.set_required_button(1);
+        this._dragGesture.connect('recognize', () =>
+            this._onDragRecognized());
+        this._dragGesture.connect('pan-update', () =>
+            this._onDragUpdate());
+        this._dragGesture.connect('end', () => this._onDragEnded());
+        this._dragGesture.connect('cancel', () => this._onDragCancelled());
+        this.add_action(this._dragGesture);
     }
 
     /** @returns {import('./windowTracker.js').WindowEntry} the window entry */
@@ -98,6 +123,28 @@ export class WindowButton extends St.Button {
     /** @returns {MarqueeLabel} title viewport */
     get marquee() {
         return this._marquee;
+    }
+
+    /**
+     * Width of the focused pill computed from its fixed composition.
+     *
+     * Preferred-width caches can still hold the compact width for a button
+     * that was hidden until the focus event, so layout decisions must not rely
+     * on them alone.
+     *
+     * @returns {number} expanded width in logical pixels
+     */
+    get expandedWidth() {
+        try {
+            const node = this.get_theme_node();
+            const padding = node.get_horizontal_padding();
+            const border = node.get_border_width(St.Side.LEFT) +
+                node.get_border_width(St.Side.RIGHT);
+            return this._iconSize + ICON_TITLE_SPACING +
+                this._marquee.viewportWidth + padding + border;
+        } catch (error) {
+            return 0;
+        }
     }
 
     /** @returns {St.Label | null} visible tooltip actor */
@@ -141,13 +188,15 @@ export class WindowButton extends St.Button {
         // its first allocation. Repositioning an already allocated actor
         // queues a relayout that may still be pending when it is hidden.
         this.hideTooltip();
+        // Reuse GNOME Shell's own dash/window-caption tooltip styling and
+        // chrome layer instead of inventing a lookalike.
         this._tooltip = new St.Label({
-            style_class: 'gnome-minitaskbar-tooltip',
+            style_class: 'dash-label',
             reactive: false,
             can_focus: false,
             text: title,
         });
-        Main.uiGroup.add_child(this._tooltip);
+        Main.layoutManager.addChrome(this._tooltip);
         this._positionTooltip();
         this._tooltip.show();
     }
@@ -157,12 +206,18 @@ export class WindowButton extends St.Button {
         if (!this._tooltip)
             return;
 
+        Main.layoutManager.removeChrome(this._tooltip);
         this._tooltip.destroy();
         this._tooltip = null;
     }
 
     destroy() {
+        if (this._dragging) {
+            this._dragging = false;
+            this.emit('drag-cancel');
+        }
         if (this._tooltip) {
+            Main.layoutManager.removeChrome(this._tooltip);
             this._tooltip.destroy();
             this._tooltip = null;
         }
@@ -181,6 +236,12 @@ export class WindowButton extends St.Button {
     }
 
     _onClicked() {
+        if (this._suppressClick) {
+            // A drag just ended; do not also activate or minimize.
+            this._suppressClick = false;
+            return;
+        }
+
         this.hideTooltip();
 
         try {
@@ -202,7 +263,15 @@ export class WindowButton extends St.Button {
     }
 
     _onButtonPress(event) {
-        if (event.get_button() !== 3)
+        const mouseButton = event.get_button();
+
+        if (mouseButton === 1) {
+            // A new press starts a fresh click sequence.
+            this._suppressClick = false;
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        if (mouseButton !== 3)
             return Clutter.EVENT_PROPAGATE;
 
         this.hideTooltip();
@@ -210,17 +279,35 @@ export class WindowButton extends St.Button {
         return Clutter.EVENT_STOP;
     }
 
-    _getPanelBackgroundColor() {
-        try {
-            const color = Main.panel.get_theme_node().get_background_color();
-            return {
-                red: color.red,
-                green: color.green,
-                blue: color.blue,
-            };
-        } catch (error) {
-            return {red: 0, green: 0, blue: 0};
-        }
+    _onDragRecognized() {
+        this._dragging = true;
+        this._suppressClick = true;
+        this.hideTooltip();
+        this.emit('drag-begin');
+    }
+
+    _onDragUpdate() {
+        if (!this._dragging)
+            return;
+
+        const {x} = this._dragGesture.get_centroid_abs();
+        this.emit('drag-update', x);
+    }
+
+    _onDragEnded() {
+        if (!this._dragging)
+            return;
+
+        this._dragging = false;
+        this.emit('drag-end');
+    }
+
+    _onDragCancelled() {
+        if (!this._dragging)
+            return;
+
+        this._dragging = false;
+        this.emit('drag-cancel');
     }
 
     _positionTooltip() {
@@ -229,7 +316,10 @@ export class WindowButton extends St.Button {
 
         const [buttonX] = this.get_transformed_position();
         const [buttonWidth] = this.get_transformed_size();
-        const [tooltipWidth] = this._tooltip.get_preferred_width(-1);
+        // St.Label's minimum width only covers padding/border; the natural
+        // width is the full single-line title. Positioning and monitor
+        // clamping must use the natural width or long titles overflow.
+        const [, tooltipWidth] = this._tooltip.get_preferred_width(-1);
 
         let x = buttonX + (buttonWidth - tooltipWidth) / 2;
         let y = 0;
@@ -237,7 +327,10 @@ export class WindowButton extends St.Button {
         try {
             const [, panelY] = Main.panel.get_transformed_position();
             const [, panelHeight] = Main.panel.get_transformed_size();
-            y = panelY + panelHeight + TOOLTIP_GAP;
+            const themeNode = this._tooltip.get_theme_node();
+            const yOffset = Math.max(TOOLTIP_GAP,
+                themeNode.get_length('-y-offset'));
+            y = panelY + panelHeight + yOffset;
         } catch (error) {
             y = TOOLTIP_GAP;
         }
@@ -262,6 +355,7 @@ export class WindowButton extends St.Button {
         }
 
         this._marquee.visible = focused;
+        this._contentSpacer.visible = focused;
         this._marquee.setScrollingEnabled(focused);
     }
 
@@ -293,6 +387,7 @@ export class WindowButton extends St.Button {
         }
 
         actor.add_style_class_name('gnome-minitaskbar-icon');
+        actor.y_align = Clutter.ActorAlign.CENTER;
         this._iconActor = actor;
         this._contentBox.insert_child_at_index(actor, 0);
 

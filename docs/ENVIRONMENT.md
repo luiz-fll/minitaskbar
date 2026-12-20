@@ -109,8 +109,26 @@ minimization of the focused window, restore and activation of minimized and
 inactive windows, preserved maximized state, context-menu labels and actions
 for minimize/restore, maximize/unmaximize, and close, the workspace submenu's
 per-workspace dot indicator, workspace movement semantics (following only a
-focused window), and menu teardown on disable. See
+focused window), drag-and-drop reordering through the pointer-drag signal path
+(including cancellation and teardown mid-drag), and menu teardown on disable.
+See `docs/TASKBAR_RENDERING.md`.
+
+The Phase 7 overflow test (`tests/automation/phase7.js`) spawns twelve real
+windows and verifies available-width measurement, the overflow button appearing
+only when needed, the main/overflow split matching the authoritative order,
+width accounting including the overflow button, overflow menu contents
+(icon/title/marquee/close), live menu reordering, activation moving a window to
+the front, animated removal after closing, teardown with an open menu, and the
+overflow disappearing once enough windows close. See
 `docs/TASKBAR_RENDERING.md`.
+
+The Phase 8 dynamic-layout test (`tests/automation/phase8.js`) verifies that
+overflow items return to the taskbar when window width is freed, leftward pill
+expansion for an overflowed focused window with a single persistent
+displacement (relative order preserved), rightward expansion without reordering
+for a front pill, a newly focused window coming first while overflowed, repeated
+focus changes while overflow is present, and manual reordering recalculating the
+layout. See `docs/TASKBAR_RENDERING.md`.
 
 ### Known limitations and noise
 

@@ -1,4 +1,3 @@
-import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
@@ -48,13 +47,16 @@ export class TaskbarIndicator extends PanelMenu.Button {
 
         this.set({
             name: TASKBAR_ROLE,
+            // The indicator is only a container; individual window items own
+            // the hover highlight.
+            track_hover: false,
+            can_focus: false,
         });
         this.add_style_class_name('gnome-minitaskbar');
 
         this._taskbarBox = new St.BoxLayout({
             name: 'gnome-minitaskbar-box',
             style_class: 'gnome-minitaskbar-box',
-            y_align: Clutter.ActorAlign.CENTER,
         });
         this.add_child(this._taskbarBox);
 

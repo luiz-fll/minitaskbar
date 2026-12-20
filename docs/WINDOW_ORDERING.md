@@ -68,10 +68,13 @@ so dependent components must be explicitly destroyed before the tracker.
 - `moveToFront(id)` moves an entry to index 0. It implements activation from the
   overflow menu and is a no-op when the entry is already first.
 - `moveToIndex(id, targetIndex)` moves an entry to an explicit final position
-  for drag-and-drop reordering. Unknown ids, non-integer or out-of-range
-  indices, and same-index moves are rejected without mutation.
+  for drag-and-drop reordering. The pointer drag gesture lives in
+  `WindowButton`/`Taskbar` (Phase 6) and commits through this method, so the
+  model remains the only ordering source. Unknown ids, non-integer or
+  out-of-range indices, and same-index moves are rejected without mutation.
 - `displaceForLeftExpansion(focusedId, precedingCount)` performs the persistent
-  operation required when the focused pill must expand to the left.
+  operation required when the focused pill must expand to the left. The taskbar
+  layout decides the count and calls it; the model performs the reordering.
 
 ### Leftward pill expansion
 

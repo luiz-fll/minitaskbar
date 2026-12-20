@@ -14,6 +14,7 @@ const options = {
     height: 200,
     transientTitle: null,
     modal: false,
+    count: 1,
 };
 
 for (let i = 0; i < ARGV.length; i++) {
@@ -30,6 +31,8 @@ for (let i = 0; i < ARGV.length; i++) {
         options.transientTitle = ARGV[++i];
     else if (arg === '--modal')
         options.modal = true;
+    else if (arg === '--count')
+        options.count = Number.parseInt(ARGV[++i], 10);
     else
         throw new Error(`Unknown argument: ${arg}`);
 }
@@ -44,14 +47,22 @@ const application = new Gtk.Application({
 });
 
 application.connect('activate', () => {
-    const window = new Gtk.ApplicationWindow({
-        application,
-        title: options.title,
-        default_width: options.width,
-        default_height: options.height,
-    });
+    const windows = [];
+    for (let index = 0; index < options.count; index++) {
+        const title = options.count > 1
+            ? `${options.title} ${index + 1}`
+            : options.title;
+        const window = new Gtk.ApplicationWindow({
+            application,
+            title,
+            default_width: options.width,
+            default_height: options.height,
+        });
+        window.present();
+        windows.push(window);
+    }
 
-    window.present();
+    const window = windows[0];
 
     if (options.transientTitle !== null) {
         const transientWindow = new Gtk.Window({

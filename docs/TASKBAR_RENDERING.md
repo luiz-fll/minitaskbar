@@ -18,6 +18,7 @@ Components:
 | `WindowButton` | `src/windowButton.js` | One window item: icon, focus pill, title, tooltip, click actions |
 | `MarqueeLabel` | `src/marqueeLabel.js` | Clipped, edge-faded, continuously scrolling title viewport |
 | `WindowContextMenu` | `src/windowContextMenu.js` | Right-click menu: window actions and workspace movement |
+| `OverflowMenu` | `src/overflowMenu.js` | Hidden-window menu with icon, marquee title, close, activation |
 
 Data flow is one-directional:
 
@@ -78,11 +79,20 @@ with a fallback of 16 logical pixels. The same size is passed to
 fallback `St.Icon`s. St handles the device scale factor; the value is logical
 pixels.
 
-Items use the theme's `panel-button` style class so hover (`:hover`) and
-focused (`:checked`) appearances are the native GNOME panel highlight rather
-than an extension-defined imitation. `stylesheet.css` only overrides horizontal
-padding to keep items compact, adds inter-item spacing, styles the title and
-tooltip, and provides the fade overlay hook.
+The outer `TaskbarIndicator` is a pure container: it has `track_hover: false`,
+no focus, no border, and zero horizontal padding, so it never shows a hover pill
+of its own. Individual items keep the theme's `panel-button` style class, use
+the standard 12 px horizontal panel padding, and expand to fill the panel
+height. Their hover highlight therefore has the same pill geometry as other
+panel components instead of being a smaller nested pill. The icon and title are
+separated by a 6 px spacer that is hidden whenever the title viewport is hidden,
+so inactive items keep symmetric padding around the icon.
+
+The focused pill deliberately has no background or shadow override: it keeps
+the theme's own `:checked` inset highlight. Both `:hover` and `:checked`
+highlights are painted inside the 3 px transparent border, so the focused pill
+covers exactly the same vertical area as the hover pills of other panel
+components. `stylesheet.css` also adds inter-item spacing.
 
 ## Focus pill and title
 
@@ -91,8 +101,9 @@ title viewport. Inactive items show only the icon.
 
 - Pill width and height are fixed by composition, not by title length: the
   title viewport is a fixed `4 * iconSize` wide (`64px` at the standard panel
-  icon size) and `iconSize + 2` high. The focused style class is
-  `gnome-minitaskbar-pill`, alongside the theme's `:checked` highlight.
+  icon size) and `iconSize + 2` high. The viewport width is unchanged by this
+  refinement. The focused style class is `gnome-minitaskbar-pill`, alongside
+  the theme's `:checked` state.
 - The pill currently expands to the right of its icon. Choosing leftward
   expansion and the panel-space calculation is Phase 8.
 - Expansion/retraction is currently instantaneous. Coordinated pill animation
@@ -102,37 +113,73 @@ title viewport. Inactive items show only the icon.
 
 ### Marquee scrolling
 
-`MarqueeLabel` lays out two copies of the title in a box with a blank gap of
-`1.5 * iconSize` between them. While the window is focused and the text is
-wider than the viewport, a 16 ms `GLib` timeout advances the box translation
-from `0` to `-(textWidth + gap)` and wraps. At the wrap point the second copy is
-exactly where the first started, so scrolling is continuous with no initial or
-final pause.
+`MarqueeLabel` is a single `St.DrawingArea` that paints the title with
+Cairo/Pango. Two copies of the text are drawn exactly one period apart, where
+`period = textWidth + gap`; the blank gap always separates the end of the title
+from its repetition. Because both copies come from the same layout, the loop is
+seamless with no pause and no jump at the wrap point.
+
+While the window is focused and the text is wider than the viewport, a 16 ms
+`GLib` timeout advances the offset from `0` to `period` and wraps, calling
+`queue_repaint()` each tick. Text width is measured with a `Pango.Layout` from
+the widget's own Pango context and theme font.
 
 - Scroll speed is 30 logical pixels per second.
-- Short titles do not move and show no edge fades.
+- Short titles do not move and draw no edge fades.
 - Losing focus removes the timeout and resets the offset to zero.
 - A title change restarts measurement and scrolling with the new text.
 - The timeout is removed in `destroy()`.
 
 ### Edge fading
 
-Two gradient overlays, 10 px wide, sit at the left and right edges of the
-viewport above the text. Their colors are generated at runtime from the panel's
-theme background color, fading from that color to transparent. They are shown
-only while the marquee is scrolling, so short titles remain fully legible.
+The fade is a true alpha gradient applied as a Cairo mask over the drawn text:
+the text is rendered into a group, then masked with a horizontal linear
+gradient that is transparent at both edges and opaque in the middle (10 px fade
+width). No background-colored overlay is involved, so the text fades correctly
+over the focused pill, the panel, and the transparent overview panel, where a
+panel-derived color could never match. Short titles skip the mask entirely.
+
+The text color is resolved from the widget ancestry (the taskbar item's
+`panel-button` color), because `St.DrawingArea` has no color of its own and an
+unset color resolves to fully transparent rather than inheriting.
 
 ## Tooltip
 
-Hovering an item shows a tooltip below the panel:
+Hovering an item shows a tooltip below the panel. It reuses GNOME Shell's own
+tooltip styling: the label is a plain `St.Label` with the native `dash-label`
+style class, added to the shell's chrome layer with
+`Main.layoutManager.addChrome()`, exactly like the dash's hover labels
+(`js/ui/dash.js`, `DashItemContainer.label`).
 
-- white background and black text (`gnome-minitaskbar-tooltip` style class);
-- the complete window title;
-- horizontally centered on the item and clamped to the monitor, vertically
-  placed just below the panel;
-- non-reactive and non-focusable, so it cannot intercept pointer events;
-- shown for both focused and inactive windows;
-- hidden and destroyed when hover ends.
+Native appearance comes from the shell theme rule shared by dash labels,
+window-preview captions, and screenshot tooltips:
+
+```css
+.dash-label, .window-caption, .screenshot-ui-tooltip {
+  background-color: rgba(0, 0, 0, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 6px 12px;
+  text-align: center;
+}
+```
+
+No custom colors, padding, or radius are defined by the extension. The only
+adaptation is anchoring: the tooltip is centered on the taskbar item, clamped to
+the monitor, and placed below the panel using the theme's own `-y-offset` value
+(the same custom property the dash uses for its label). It is non-reactive and
+non-focusable, shown for focused and inactive windows alike, displays the
+complete window title, and is removed from chrome and destroyed when hover
+ends.
+
+Horizontal position uses the label's **natural** preferred width, not its
+minimum. Measured in the isolated shell, `St.Label` with `dash-label` styling
+returns a padding-only minimum (27 px) while the natural width is the full
+single-line text (41 px for `Hi`, 883 px for a long title). Using the minimum
+would mis-center every tooltip and break monitor-boundary clamping for long
+titles; using the natural width keeps short titles centered and clamps long
+titles inside the monitor.
 
 Hover is driven by `Clutter.Actor`'s `hover` property (`track_hover` is true).
 `showTooltip()`/`hideTooltip()` are public so automation can verify the actor
@@ -174,9 +221,134 @@ workspace, focus, and activation state are left untouched.
 
 The menu is a `PopupMenu.PopupMenu` registered with `Main.panel.menuManager`, so
 the shell handles modality, outside-click dismissal, and Escape. Its actor is
-added to `Main.uiGroup` and destroyed with the taskbar.
+added to `Main.uiGroup` and destroyed with the taskbar. The menu is a snapshot
+of window state when opened and intentionally does not update live.
 
-## Application and title updates- `window-changed(entry, "app")` recreates the icon actor. `Shell.App` icon
+### Drag and drop
+
+Each `WindowButton` owns a `Clutter.PanGesture` restricted to the primary
+button with an 8 px recognition threshold. Once recognized, the gesture
+provides a pointer grab so motion continues after the pointer leaves the item.
+`WindowButton` translates gesture callbacks into `drag-begin`,
+`drag-update(stageX)`, `drag-end`, and `drag-cancel` signals; the pointer event
+delivery itself is the only part not automated headlessly.
+
+`Taskbar` owns the drag state and keeps `WindowOrder` authoritative throughout
+the gesture:
+
+- On `drag-begin`, it records the dragged id and its original index.
+- On `drag-update`, it compares the pointer's stage X coordinate with the
+  horizontal center of every other rendered button and derives the target index
+  in the sequence without the dragged item. `WindowOrder.moveToIndex()` has the
+  same remove-then-insert semantics, so the target is applied directly. The
+  model updates continuously during the drag and the taskbar actor order is
+  reconciled from it, so there is never a separate visual ordering.
+- On `drag-end`, the current order is kept.
+- On `drag-cancel`, the dragged item is moved back to its original index, which
+  restores the exact pre-drag sequence.
+- If the dragged window disappears or the extension is disabled, drag state is
+  cleared without touching destroyed actors. A click emitted at the end of a
+  drag is suppressed.
+
+The dragging item receives the `gnome-minitaskbar-dragging` style hint.
+
+## Overflow
+
+When the taskbar items do not fit the available panel width, an overflow button
+appears and the windows that do not fit are listed in its popup.
+
+### Available width and distribution
+
+`Taskbar` computes the maximum width available to it from the panel's left
+section cap: the panel allocates at most half of the space left after the
+center section to the left box (the same calculation as `Panel.vfunc_allocate`),
+minus the widths of the other visible left-box children and box spacing. Using
+the cap rather than the current left-box allocation matters: once the left box
+is narrower than the cap, its allocation equals the current content width, and
+using that value would permanently pin items in overflow even after windows
+close. The panel actor tree is walked through public children (identified by
+their stable `panelLeft`/`panelCenter` names) and the Activities button's
+container; no private panel properties are used.
+
+The distribution algorithm:
+
+1. Measure every item's width and the taskbar spacing. For the focused item,
+   the fixed expanded composition is used as a lower bound because Clutter's
+   preferred-width cache may still hold the compact width right after the focus
+   event.
+2. If the total fits, show all items and remove the overflow button.
+3. Otherwise, reserve the overflow button's own width plus spacing.
+4. Keep the longest prefix of the authoritative order that fits the remaining
+   budget; everything after it is overflow.
+5. Reapply on order changes, focus changes, and panel width or monitor
+   configuration changes through a coalesced idle callback.
+
+The main taskbar therefore always shows an authoritative prefix and the
+overflow menu an authoritative suffix.
+
+### Pill expansion and persistent reordering
+
+The focused item is expanded by default. If it already fits in the visible
+prefix, it expands to the right and no reordering happens.
+
+If it does not fit, the pill expands to the left:
+
+1. Compute how many immediately preceding items fit alongside the expanded
+   pill inside the budget (available width minus the overflow button).
+2. Persistently displace the rest by calling
+   `WindowOrder.displaceForLeftExpansion()`: the focused item moves forward and
+   the displaced items go behind the remaining sequence with their relative
+   order preserved.
+3. The resulting order change queues another distribution pass, which now
+   renders the pill inside the visible prefix.
+
+This keeps the authoritative array, actor order, and overflow contents
+consistent, and the reordering is permanent after the pill retracts. Focus
+changes near the start, middle, and end of the sequence all converge to a
+single displacement because the expanded width is computed deterministically
+rather than read from a stale allocation.
+
+A window opened while overflow is active is remembered as new; when it receives
+focus it is moved to the front of the authoritative order, so it appears first
+in the taskbar instead of being buried in the overflow suffix. Windows that are
+already open when the extension starts are not treated as new.
+
+### Overflow button
+
+A `panel-button` taskbar item with a `view-more-symbolic` icon, kept as the last
+child of the taskbar. It is added to the actor tree only while overflow is
+needed and removed otherwise, so existing child-count invariants and tests are
+unaffected when everything fits. Left click toggles the menu; right click does
+the same.
+
+### Overflow menu
+
+`OverflowMenu` owns a `PopupMenu.PopupMenu` anchored to the overflow button,
+added to `Main.uiGroup` and registered with `Main.panel.menuManager`.
+
+Each `OverflowWindowItem` contains:
+
+- the application icon (recreated on application change);
+- a fixed-width `MarqueeLabel` with the window title, scrolling only while the
+  menu is open;
+- a close button with `window-close-symbolic`.
+
+Left click activates the item. Right click on the item does the same. Activation
+unminimizes if needed, activates the window through `Main.activateWindow()`,
+closes the menu, and calls `WindowOrder.moveToFront()`, which triggers the
+distribution recalculation.
+
+The close button deletes the window with `Meta.Window.delete()`; the tracker
+then removes the entry and the menu collapses the row with a height/opacity
+animation before destroying it, so remaining rows shift upward smoothly.
+
+The menu is live, not a snapshot: `Taskbar` calls `OverflowMenu.sync()` after
+every order or distribution change, and the menu reorders its items to match the
+authoritative sequence. It never keeps an independent order.
+
+## Application and title updates
+
+- `window-changed(entry, "app")` recreates the icon actor. `Shell.App` icon
   actors remain bound to the app object they were created from, so rebinding is
   not sufficient.
 - `window-changed(entry, "title")` updates the marquee text, the accessible
@@ -186,8 +358,9 @@ added to `Main.uiGroup` and destroyed with the taskbar.
 
 ## Tests
 
-`tests/automation/phase4.js`, `tests/automation/phase5.js`, and
-`tests/automation/phase6.js` run in the isolated headless shell:
+`tests/automation/phase4.js`, `tests/automation/phase5.js`,
+`tests/automation/phase6.js`, `tests/automation/phase7.js`, and
+`tests/automation/phase8.js` run in the isolated headless shell:
 
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
@@ -200,6 +373,12 @@ gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
     --extension dist/gnome-minitaskbar@local.shell-extension.zip \
     tests/automation/phase6.js
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase7.js
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase8.js
 ```
 
 Phase 4 coverage:
@@ -211,6 +390,8 @@ Phase 4 coverage:
 - windows on other workspaces remaining rendered;
 - title and application/icon refresh propagation;
 - panel height unchanged with items present;
+- item hover pill matching the panel height with standard horizontal padding,
+  and the outer indicator not tracking hover;
 - extension stylesheet loading (compact item padding);
 - complete actor teardown on disable and correct re-render on re-enable.
 
@@ -218,8 +399,10 @@ Phase 5 coverage:
 
 - focused pill with icon and title; only the focused item exposes its title;
 - fixed viewport and pill width/height across short, long, and changed titles;
-- marquee offset advancing over time with period equal to text width plus gap;
-- edge fades present only for scrolling titles;
+- marquee offset advancing over time with period equal to text width plus gap,
+  and the laid-out repetition offset matching that period;
+- edge fades present only for scrolling titles (true alpha mask with a positive
+  fade width);
 - marquee stopping and resetting when focus moves away;
 - tooltip content, style, non-reactive placement below the panel, for focused
   and inactive windows;
@@ -237,7 +420,42 @@ Phase 6 coverage:
   window's workspace;
 - moving an inactive window leaving the active workspace and focus unchanged;
 - moving the focused window following it to the destination workspace;
+- pointer-drag signal path committing intermediate positions to `WindowOrder`,
+  with actor order matching the model at every step;
+- drag cancellation restoring the exact pre-drag sequence;
+- drag state cleared safely when the extension is disabled mid-drag;
 - context menu actor destroyed on disable.
+
+Phase 7 coverage:
+
+- overflow button hidden with no windows and shown only when items do not fit;
+- available width measured and the rendered row (items plus overflow button)
+  fitting it;
+- main taskbar as the authoritative prefix and overflow as its suffix, with no
+  duplicate buttons;
+- overflow button as the last taskbar child;
+- overflow menu items matching the hidden entries in order, each with icon,
+  title marquee, viewport, and close button;
+- long overflow titles scrolling with an alpha edge fade;
+- live menu reorder after `WindowOrder` changes;
+- activation focusing the window, moving it to the front, closing the menu, and
+  making it visible in the main taskbar;
+- close-button removal with the animated row collapse;
+- menu actor destroyed when the extension is disabled with the menu open;
+- overflow button and menu entries disappearing once enough windows close.
+
+Phase 8 coverage:
+
+- an overflow item returning to the taskbar as soon as a window closes and
+  width is freed;
+- leftward expansion of an overflowed focused window: exactly one persistent
+  displacement, the focused item moving forward, and displaced entries keeping
+  their relative order behind the rest;
+- rightward expansion of the front pill with no reordering events;
+- a newly focused window moved to the front while overflow is active;
+- three repeated focus changes while overflow is present, each keeping the
+  focused item visible and the model/actor/overflow consistent;
+- manual reordering recalculating the layout and actor order.
 
 ## Known limitations
 
@@ -245,16 +463,18 @@ Phase 6 coverage:
   environment. Hover setup is verified structurally (`reactive`,
   `track_hover`, `panel-button` class), and the tooltip is verified through its
   public show/hide methods.
-- Actual pointer clicks and right-clicks cannot be synthesized either. The
-  `St.Button::clicked` and `context-menu-requested` signals are emitted
-  directly, exercising the same handlers that real pointer events reach; the
-  event-delivery layer itself is not automated.
-- Edge fades assume a solid panel background color sampled from the theme. A
-  panel with a background image or a heavily translucent pill highlight may
-  show slight mismatch at the faded edges; visual refinement is deferred.
+- Actual pointer clicks, right-clicks, and drags cannot be synthesized either.
+  The button's `clicked`, `context-menu-requested`, and drag signals are
+  emitted directly, exercising the same handlers that the pointer gestures
+  reach; the event-delivery layer itself is not automated.
 - Destroying animated taskbar actors can produce non-fatal `St`/`Clutter`
   allocation criticals from the shell during teardown. They are a teardown race
   in the shell's layout queue, produce no JavaScript errors, and do not affect
   taskbar function. This is documented rather than worked around.
-- No overflow menu, leftward expansion, drag-and-drop gesture, or coordinated
-  animations are implemented yet; those are later phases.
+- No overflow menu, leftward expansion, or coordinated animations are
+  implemented yet; those are later phases.
+- Drag target calculation assumes a left-to-right taskbar layout; RTL panel
+  layout is not handled yet.
+- Panel/monitor geometry changes are wired to the layout through allocation
+  signals, but changing the monitor configuration cannot be exercised in the
+  current headless automation environment.
