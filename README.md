@@ -1,2 +1,86 @@
 # gnome-minitaskbar
-A mini taskbar integrated into GNOME's top panel.
+
+A mini taskbar integrated into GNOME's top panel, inspired by the Windows 7
+taskbar. Each eligible open window gets its own taskbar item; the focused window
+is shown with an expandable pill containing its icon and title.
+
+Target platform: **GNOME Shell 51** (GJS / ES Modules).
+
+See `SPECIFICATION.md` for the functional specification and
+`IMPLEMENTATION_PLAN.md` for the phased implementation roadmap.
+
+## Status
+
+Phase 1 (minimal extension skeleton) is complete. The extension can be enabled
+and disabled safely and adds a minimal panel placeholder immediately after the
+workspace indicator. Window tracking and taskbar rendering begin in Phase 2.
+
+## Project structure
+
+```
+.
+├── docs/                  Development and environment documentation
+├── scripts/               Isolated test helpers
+├── src/                   Extension source modules (added in later phases)
+├── tests/automation/      GNOME Shell automation test scripts
+├── IMPLEMENTATION_PLAN.md
+├── SPECIFICATION.md
+└── README.md
+```
+
+## Requirements
+
+Observed versions on the development host:
+
+- GNOME Shell 51.2
+- Mutter 51.2
+- GJS 1.90.2
+- `dbus-run-session`
+- `gnome-shell-test-tool`
+- `gnome-extensions`
+
+## Development and testing
+
+**Never test in the host's active GNOME session.** Do not restart the host
+shell, enable development extensions in it, or modify its settings.
+
+Run the headless, fully isolated environment smoke test:
+
+```sh
+./scripts/run-headless-test.sh tests/automation/smoke.js
+```
+
+The wrapper starts a headless GNOME Shell inside a private D-Bus session with a
+temporary `HOME` and private `XDG_RUNTIME_DIR`, then cleans up on exit.
+
+Pack the extension and run the Phase 1 lifecycle test:
+
+```sh
+gnome-extensions pack -f -o dist --extra-source=src .
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/phase1.js
+```
+
+Additional automation scripts can be loaded the same way:
+
+```sh
+./scripts/run-headless-test.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    tests/automation/<script>.js
+```
+
+For interactive visual inspection, run the isolated nested GNOME Shell devkit:
+
+```sh
+./scripts/run-devkit-shell.sh
+```
+
+Optionally load an extension package inside it:
+
+```sh
+./scripts/run-devkit-shell.sh \
+    --extension dist/gnome-minitaskbar@local.shell-extension.zip
+```
+
+See `docs/ENVIRONMENT.md` for environment details and known limitations.

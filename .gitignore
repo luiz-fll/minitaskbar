@@ -1,0 +1,9 @@
+# Build and packaging artifacts
+_build/
+dist/
+*.shell-extension.zip
+node_modules/
+
+# Local test and development artifacts
+.dev/
+*.log

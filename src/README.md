@@ -1,0 +1,20 @@
+# Source layout
+
+Extension modules will live in this directory. The planned component
+boundaries from `IMPLEMENTATION_PLAN.md` are:
+
+- `WindowTracker`: discovers eligible windows and tracks lifecycle, focus,
+  title, workspace, and application association events.
+- `WindowOrder`: owns the authoritative ordered array of windows.
+- `TaskbarLayout`: calculates available space, pill direction, and the
+  main-taskbar/overflow split.
+- `WindowButton`: renders and handles interaction for one window item.
+- `FocusPill` / `WindowTitleMarquee`: renders the focused pill, clipping,
+  marquee scrolling, and edge fading.
+- `OverflowMenu`: displays windows that do not fit in the main taskbar.
+- `WindowContextMenu`: provides window actions and workspace selection.
+
+Phase 1 provides the entry point (`extension.js`), `metadata.json`, and
+`taskbarIndicator.js` (the minimal panel placeholder in the left panel section).
+Pack the project with `--extra-source=src` so GNOME Shell can import these
+modules.

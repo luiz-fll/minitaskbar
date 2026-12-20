@@ -1,0 +1,10 @@
+{
+  "uuid": "gnome-minitaskbar@local",
+  "name": "Mini Taskbar",
+  "description": "A mini taskbar integrated into GNOME's top panel that represents individual windows.",
+  "shell-version": [
+    "51"
+  ],
+  "version": 1,
+  "version-name": "0.1.0"
+}
