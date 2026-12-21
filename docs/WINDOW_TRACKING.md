@@ -56,16 +56,21 @@ A `Meta.Window` is eligible when all of the following are true:
    All other types are excluded: `DESKTOP`, `DOCK`, `TOOLBAR`, `MENU`,
    `UTILITY`, `SPLASHSCREEN`, `DROPDOWN_MENU`, `POPUP_MENU`, `TOOLTIP`,
    `NOTIFICATION`, `COMBO`, `DND`, and `OVERRIDE_OTHER`.
-3. It is alive (`Meta.Window.is_alive` / `is-alive` is true).
-4. `is_skip_taskbar()` is false. This honors WM/NET_WM skip-taskbar hints,
+3. `is_skip_taskbar()` is false. This honors WM/NET_WM skip-taskbar hints,
    Shell's `hide_from_window_list()`, and Mutter's own forced skip rules
    (including dialogs that have a transient parent and internal shell windows
    marked to be hidden from the window list).
-5. It is not an attached dialog (`is_attached_dialog()` is false).
-6. If it is a `DIALOG` or `MODAL_DIALOG`, it has no transient parent. Mutter
+4. It is not an attached dialog (`is_attached_dialog()` is false).
+5. If it is a `DIALOG` or `MODAL_DIALOG`, it has no transient parent. Mutter
    already marks transient dialogs skip-taskbar; this explicit check keeps the
    policy clear and independent of feature-recalculation timing. Standalone
    dialogs without a transient parent remain eligible when not skip-taskbar.
+
+Application responsiveness (`Meta.Window`'s `is-alive` state) is deliberately
+**not** part of eligibility. Mutter clears it when a client does not answer a
+ping, and the native window menu only uses it to offer a force-close dialog. A
+frozen application is still a managed window and stays in the taskbar;
+managedness is tracked through `Meta.Window::unmanaged`.
 
 Eligibility is independent of workspace. Initial discovery, new-window
 tracking, and extension re-enable all include windows on other workspaces and
@@ -79,17 +84,19 @@ windows pinned to all workspaces.
 - Transient `NORMAL` windows are eligible if Mutter does not mark them
   skip-taskbar; the policy does not treat a transient parent alone as making a
   `NORMAL` window ineligible.
-- If GNOME focuses an excluded window (such as a transient dialog),
-  `focusedWindow` reports that actual `Meta.Window` while `focusedEntry` is
-  `null`. No focus is synthesized onto the parent or another taskbar entry. In
-  Phase 5 this intentionally means no focus pill is shown while only an
-  excluded window is focused; a missing pill for a null focused entry is
-  acceptable.
+- If GNOME focuses an excluded window (such as a transient dialog), the
+  tracker walks `get_transient_for()` until it finds an eligible ancestor, so
+  the taskbar parent stays the focused item. This mirrors
+  `Shell.WindowTracker`'s focus-app resolution. If no eligible ancestor exists,
+  `focusedEntry` is `null`; focus is never synthesized onto an unrelated entry.
+- `focusedWindow` always reports Mutter's raw focus window (which may be the
+  excluded dialog), while `focusedEntry` reports the resolved eligible item.
 - `meta_window_set_transient_for()` has no dedicated GObject property signal
   in Mutter 51 and does not itself trigger a skip-taskbar notification.
   Normal construction sets transient relationships before eligibility is
   evaluated; a later dynamic transient-parent change without an accompanying
-  skip-taskbar or window-type change is a known API limitation.
+  skip-taskbar or window-type change is a known API limitation. Focus is
+  reconciled whenever skip-taskbar or window-type does change.
 
 ### Rationale
 
@@ -124,11 +131,11 @@ windows pinned to all workspaces.
 
 Focus is derived from `Meta.Display.focus_window` and its
 `notify::focus-window` signal; the tracker never chooses focus itself. If
-GNOME focuses an excluded window (for example a transient dialog), the dialog
-has no entry and `focusedEntry` is `null` until GNOME moves focus to an
-eligible window; the tracker does not synthesize focus on the dialog's parent.
-After a focused window closes, the tracker clears its focus and then follows
-the next focus notification GNOME emits.
+GNOME focuses an excluded window (for example a transient dialog), the tracker
+resolves the transient chain to its eligible ancestor, so the parent entry
+remains focused. `focusedWindow` still exposes the raw focus window. After a
+focused window closes, the tracker clears its focus and then follows the next
+focus notification GNOME emits.
 
 Workspace state is cached as both the `Meta.Workspace` object and its index.
 `window-changed(workspace)` is emitted when either the workspace object or its
@@ -153,8 +160,8 @@ Getters:
 - `active` — whether the tracker is currently started.
 - `entries` — `WindowEntry[]` in discovery order (not taskbar order).
 - `windowCount` — number of tracked entries.
-- `focusedEntry` — currently focused tracked entry, or `null`.
-- `focusedWindow` — `Meta.Display.focus_window` while active, or `null`.
+- `focusedEntry` — currently focused tracked entry (resolving focused transient dialogs to their eligible ancestor), or `null`.
+- `focusedWindow` — raw `Meta.Display.focus_window` while active, or `null`.
 - `workspaces`, `workspaceCount`, `activeWorkspace`,
   `activeWorkspaceIndex` — current workspace state from
   `global.workspace_manager`.
@@ -195,7 +202,8 @@ array returned by `entries` as read-only snapshots of current state.
 
 - `tests/support/test-window.js` — isolated GJS/GTK4 Wayland client used by
   the automation tests. It creates normal windows, optionally with a transient
-  modal dialog, and can rename the window when it receives `SIGUSR1`.
+  dialog (and a nested dialog inside it), and can rename the window when it
+  receives `SIGUSR1`.
 - `tests/automation/phase2.js` — run inside the isolated headless GNOME Shell:
 
 ```sh
@@ -215,9 +223,11 @@ The test covers:
 - focus tracking, minimization/restoration, maximization/unmaximization;
 - moving windows to another workspace, workspace reorder index refresh, sticky
   windows, active workspace tracking, and rediscovery across workspaces;
-- transient modal dialog filtering, focusing an excluded dialog
-  (`focusedEntry === null`) and focus recovery after dialog closure,
-  dynamic `skip-taskbar` via `hide_from_window_list()` /
+- transient modal dialog filtering, focusing an excluded dialog (resolved to
+  its taskbar parent), nested transient chains, a parent leaving/returning to
+  the taskbar, and focus recovery after dialog closure;
+- an unresponsive application (`is-alive` false) remaining eligible;
+- dynamic `skip-taskbar` via `hide_from_window_list()` /
   `show_in_window_list()`, dynamic window type transitions (`UTILITY`,
   standalone `DIALOG`, standalone `MODAL_DIALOG`, `NORMAL`);
 - duplicate-entry prevention across discovery, changes, and re-enable;

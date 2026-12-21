@@ -1,4 +1,5 @@
 import Gio from 'gi://Gio';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
@@ -344,8 +345,8 @@ async function runScenario() {
 
     gammaButton.hideTooltip();
     await Scripting.waitLeisure();
-    assert(gammaButton.tooltipActor === null,
-        'hiding the tooltip must destroy it');
+    assert(!gammaButton.tooltipActor.visible,
+        'hiding the tooltip must hide it');
 
     alphaButton.showTooltip();
     await Scripting.waitLeisure();
@@ -365,40 +366,70 @@ async function runScenario() {
     await Scripting.waitLeisure();
 
     // ---------------------------------------------------------------------
-    // Deferred tooltip destruction and fade-gradient cache
+    // Tooltip lifecycle: one persistent actor, tracked hover source
     // ---------------------------------------------------------------------
-    alphaButton.showTooltip();
-    const firstPendingTooltip = alphaButton.tooltipActor;
-    let firstPendingDestroyed = false;
-    firstPendingTooltip.connect('destroy', () => {
-        firstPendingDestroyed = true;
-    });
-    alphaButton.hideTooltip();
-    const pendingTimeoutId = alphaButton._tooltipDestroyTimeoutId;
-    assert(pendingTimeoutId > 0,
-        'unallocated tooltip destruction must be deferred');
+    const alphaTooltipPersistent = alphaButton.tooltipActor;
+    assert(alphaTooltipPersistent !== null,
+        'tooltip actor must exist for the button lifetime');
+    assert(!alphaTooltipPersistent.visible, 'tooltip must start hidden');
 
     alphaButton.showTooltip();
-    const secondPendingTooltip = alphaButton.tooltipActor;
-    let secondPendingDestroyed = false;
-    secondPendingTooltip.connect('destroy', () => {
-        secondPendingDestroyed = true;
-    });
+    assert(alphaTooltipPersistent.visible,
+        'showTooltip must show the persistent actor');
+    alphaButton.hideTooltip();
+    assert(!alphaTooltipPersistent.visible,
+        'hideTooltip must hide without destroying');
+
+    alphaButton.showTooltip();
+    assert(alphaButton.tooltipActor === alphaTooltipPersistent,
+        'repeated hover must reuse one tooltip actor');
     alphaButton.hideTooltip();
     alphaButton.hideTooltip(); // Repeated hide must be safe.
-    assert(alphaButton._tooltipDestroyTimeoutId === pendingTimeoutId,
-        'repeated hides must share the pending destroy timeout');
+    assert(alphaButton._tooltipTimeoutId === 0,
+        'explicit show/hide must leave no hover timeout behind');
 
-    await waitFor(() => firstPendingDestroyed && secondPendingDestroyed,
-        'deferred tooltips destroyed');
-    assert(alphaButton._tooltipDestroyTimeoutId === 0,
-        'pending destroy timeout id must be cleared after completion');
+    alphaButton._scheduleTooltip();
+    assert(alphaButton._tooltipTimeoutId > 0,
+        'hover delay must be a tracked GLib source');
+    alphaButton._cancelTooltipTimeout();
+    assert(alphaButton._tooltipTimeoutId === 0,
+        'hover delay must be cancellable');
 
     const cachedGradient = alphaMarquee._getFadeGradient(64);
     assert(alphaMarquee._getFadeGradient(64) === cachedGradient,
         'fade gradient must be reused for unchanged dimensions');
     assert(alphaMarquee._getFadeGradient(63) !== cachedGradient,
         'fade gradient must be invalidated when width changes');
+
+    // ---------------------------------------------------------------------
+    // C-side actor destruction stops the marquee timeline
+    // ---------------------------------------------------------------------
+    // A parent destroy goes through Clutter's C lifecycle and bypasses JS
+    // destroy() overrides; cleanup must still run from the destroy signal.
+    const MarqueeClass = alphaMarquee.constructor;
+    const marqueeParent = new St.Widget();
+    Main.uiGroup.add_child(marqueeParent);
+    const standaloneMarquee = new MarqueeClass({
+        width: 48,
+        height: 16,
+        gap: 12,
+        speed: 30,
+        fadeWidth: 8,
+    });
+    marqueeParent.add_child(standaloneMarquee);
+    standaloneMarquee.setText(
+        'A standalone marquee title that is certainly wider than the viewport');
+    standaloneMarquee.setScrollingEnabled(true);
+    await waitFor(() => standaloneMarquee.scrolling,
+        'standalone marquee scrolling');
+
+    marqueeParent.destroy();
+    assert(standaloneMarquee._destroyed,
+        'destroy signal must mark the marquee destroyed');
+    assert(!standaloneMarquee.scrolling,
+        'C-side parent destruction must stop the marquee timeline');
+    assert(standaloneMarquee.offset === 0,
+        'destroyed marquee must reset its offset');
 
     // ---------------------------------------------------------------------
     // Teardown stops the marquee and destroys the tooltip
@@ -409,9 +440,9 @@ async function runScenario() {
     gammaTooltipBeforeDisable.connect('destroy', () => {
         tooltipDestroyed = true;
     });
-    gammaButton.hideTooltip();
-    assert(gammaButton._tooltipDestroyTimeoutId > 0,
-        'teardown test requires a pending deferred tooltip destroy');
+    gammaButton._scheduleTooltip();
+    assert(gammaButton._tooltipTimeoutId > 0,
+        'teardown test requires a pending hover timeout');
 
     const gammaMarquee = gammaButton.marquee;
     assert(gammaMarquee.scrolling,
@@ -425,10 +456,12 @@ async function runScenario() {
     await disableExtension();
     assert(gammaButtonDestroyed,
         'window button must be destroyed on disable');
-    assert(gammaButton._tooltipDestroyTimeoutId === 0,
-        'destroy must cancel the pending tooltip-destroy timeout');
-    await waitFor(() => tooltipDestroyed,
-        'pending tooltip destroyed after button teardown');
+    assert(gammaButton._tooltipTimeoutId === 0,
+        'destroy must cancel the pending hover timeout');
+    assert(tooltipDestroyed,
+        'destroy must destroy the tooltip actor');
+    assert(gammaButton.tooltipActor === null,
+        'destroy must clear the tooltip reference');
     assert(!gammaMarquee.scrolling,
         'marquee timeout must be stopped on disable');
     assert(gammaMarquee.offset === 0,

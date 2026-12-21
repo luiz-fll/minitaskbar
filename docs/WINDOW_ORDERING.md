@@ -37,8 +37,32 @@ discard drag-and-drop, overflow activation, and leftward pill expansion
 operations. A previously ineligible window that later becomes eligible is
 appended at that time rather than inserted by its old creation sequence.
 
-On extension re-enable, a fresh `WindowOrder` is created and seeds from the
-current tracker snapshot in stable-sequence order again.
+On extension re-enable, a fresh `WindowOrder` is created. It seeds from the
+current tracker snapshot in stable-sequence order and then applies the
+persisted order (see below).
+
+## Persistence across session-mode transitions
+
+GNOME Shell switches to the `unlock-dialog` session mode when the screen locks
+and disables extensions that do not declare that mode in `session-modes`
+(`js/ui/extensionSystem.js` `_extensionSupportsSessionMode`). The extension is
+therefore destroyed on lock and re-created on unlock, which would discard an
+in-memory order. Instead of keeping the extension running on the lock screen,
+`WindowOrder` persists explicit ordering changes.
+
+- Schema: `org.gnome.shell.extensions.gnome-minitaskbar`, key `window-order`
+  (`as`, default `[]`), from `schemas/*.gschema.xml`.
+- The extension passes `this.getSettings()` into `WindowOrder`. A missing or
+  broken schema only disables persistence; the taskbar still works.
+- Values are `Meta.Window.get_id()` strings. Ids are stable for the lifetime of
+  a window within one login session, which is exactly the lock/unlock
+  lifetime. They are not meaningful after logout.
+- On restore, unknown, stale, and duplicate ids are ignored. Saved entries that
+  exist keep their saved relative order; all other entries follow in
+  stable-sequence order. Stale values are dropped the next time the order is
+  saved.
+- Saves are debounced (250 ms) so drag updates do not write per frame, and a
+  pending save is flushed synchronously in `destroy()` (lock or disable).
 
 ## Initialization and lifecycle contract
 
@@ -156,4 +180,5 @@ It covers:
 - leftward expansion with one, multiple, and clamped displacement counts,
   including preservation of displaced relative order;
 - event payloads and no events for rejected operations;
-- teardown on disable and fresh stable-sequence seeding on re-enable.
+- teardown on disable, restoration of the persisted order on re-enable, and
+  reconciliation of stale/duplicate persisted ids.

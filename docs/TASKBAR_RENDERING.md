@@ -46,11 +46,13 @@ order on disable:
 3. `TaskbarIndicator` (which owns `Taskbar`, all `WindowButton`s, and their
    `MarqueeLabel`s)
 
-`Taskbar.destroy()` disconnects tracker/order handlers, destroys every button,
-and destroys the container. `WindowButton.destroy()` stops and destroys its
-marquee and tooltip. `MarqueeLabel.destroy()` cancels its scrolling timeout
-before destroying the actor subtree. No actors, signal handlers, marquee
-timers, or tooltip actors survive disable.
+`Taskbar`, `WindowButton`, `MarqueeLabel`, and `OverflowWindowItem` perform
+cleanup from Clutter's `destroy` signal, which is emitted from
+`Clutter.Actor.dispose()` for both an explicit `destroy()` and C-side parent
+destruction. Cleanup is idempotent: it disconnects tracker/order handlers,
+cancels GLib sources, stops the marquee timeline, removes and destroys chrome
+tooltips, and destroys owned menus and child actors. No actors, signal
+handlers, marquee timelines, or tooltip actors survive disable.
 
 ## Ordering synchronization
 
@@ -65,19 +67,22 @@ timers, or tooltip actors survive disable.
 
 ## Icon sizing and styling
 
-The panel theme sizes status icons at `1.091em` relative to the panel font
-(`#panel .panel-button .system-status-icon` in the shell theme).
-`TaskbarIndicator` derives the icon size from the Activities button's theme
-font size at construction:
+The panel theme sizes status icons with the inherited CSS `icon-size`
+property (`#panel .panel-button .system-status-icon` is `1.091em` in the
+default shell theme). `TaskbarIndicator` resolves it at construction by
+placing a temporary `St.Icon` with the `system-status-icon` class inside the
+Activities panel button, reading `St.ThemeNode.lookup_length('icon-size',
+false)`, dividing by `St.ThemeContext`'s scale factor (the value is returned in
+physical pixels), and destroying the probe immediately. This follows the same
+API `St.Icon` and the Shell's own icon grids use, so custom themes and font
+scaling are respected instead of assuming a fixed ratio.
 
-```
-iconSize = round(panelFontSize * 1.091)
-```
-
-with a fallback of 16 logical pixels. The same size is passed to
-`WindowEntry.createIconTexture()` / `Shell.App.create_icon_texture()` and to
-fallback `St.Icon`s. St handles the device scale factor; the value is logical
-pixels.
+If the theme or panel anchor is unavailable, the value falls back to 16
+logical pixels and a warning with the reason is logged. The size is computed
+once; a runtime theme change requires re-enabling the extension. The same size
+is passed to `WindowEntry.createIconTexture()` /
+`Shell.App.create_icon_texture()` and to fallback `St.Icon`s. St handles the
+device scale factor; the value is logical pixels.
 
 The outer `TaskbarIndicator` is a pure container: it has `track_hover: false`,
 no focus, no border, and zero horizontal padding, so it never shows a hover pill
@@ -120,16 +125,20 @@ Cairo/Pango. Two copies of the text are drawn exactly one period apart, where
 from its repetition. Because both copies come from the same layout, the loop is
 seamless with no pause and no jump at the wrap point.
 
-While the window is focused and the text is wider than the viewport, a 16 ms
-`GLib` timeout advances the offset from `0` to `period` and wraps, calling
-`queue_repaint()` each tick. Text width is measured with a `Pango.Layout` from
-the widget's own Pango context and theme font.
+While the window is focused and the text is wider than the viewport, one
+`Clutter.Timeline` associated with the marquee actor advances the offset from
+`0` to `period` and repeats, calling `queue_repaint()` on each `new-frame`. The
+timeline is driven by the compositor frame clock instead of a free-running
+GLib timeout, so updates are synchronized with painting and do not accumulate
+extra repaints. Text width is measured with a `Pango.Layout` from the widget's
+own Pango context and theme font.
 
 - Scroll speed is 30 logical pixels per second.
 - Short titles do not move and draw no edge fades.
-- Losing focus removes the timeout and resets the offset to zero.
+- Losing focus stops the timeline and resets the offset to zero.
 - A title change restarts measurement and scrolling with the new text.
-- The timeout is removed in `destroy()`.
+- Exactly one timeline exists per marquee; it is stopped in the actor's
+  `destroy` handler (and automatically stops with the actor).
 
 ### Edge fading
 
@@ -171,13 +180,18 @@ No custom colors, padding, or radius are defined by the extension. The only
 adaptation is anchoring: the tooltip is centered on the taskbar item, clamped to
 the monitor, and placed below the panel using the theme's own `-y-offset` value
 (the same custom property the dash uses for its label). It is non-reactive and
-non-focusable, shown for focused and inactive windows alike, displays the
-complete window title, and is removed from chrome and destroyed when hover
-ends. Hover uses a 300 ms delay like the dash, and tooltips are suppressed for
-the duration of a taskbar drag so dragging across items cannot create and
-immediately destroy tooltip actors. If a tooltip is hidden before its first
-allocation, destruction is deferred one frame so Clutter cannot try to allocate
-a disposed actor.
+non-focusable, shown for focused and inactive windows alike, and displays the
+complete window title.
+
+Like `DashItemContainer`, each button owns one persistent tooltip label created
+at construction: hovering shows it, leaving hides it, and the button's
+`destroy` handler removes it from chrome and destroys it. Reusing the actor
+avoids the unallocated-actor destruction race that a create-per-hover design
+needs a delayed cleanup for, and leaves no GLib source behind. Hover uses a
+300 ms delay like the dash, and tooltips are suppressed while a taskbar drag is
+active or any taskbar popup (context menu or overflow menu) is open - the same
+state the Dash expresses through `shouldShowTooltip()`. Opening a popup also
+cancels a pending hover timeout and hides the current tooltip.
 
 Horizontal position uses the label's **natural** preferred width, not its
 minimum. Measured in the isolated shell, `St.Label` with `dash-label` styling
@@ -221,13 +235,17 @@ The menu contains:
   `Workspace N` with a dot ornament on the workspace currently containing the
   window. Sticky windows have no dot because they are on all workspaces.
 
-The standard labels come from Mutter's translation domain (`Hide window`,
-`Restore window`, `Maximize window`, `Close window`) so they are already
-localized; workspace entries reuse Mutter's `Workspace %d`. The `Move to
-Workspace` submenu title has no generic GNOME/Mutter msgid and remains English.
+The standard labels come from GNOME Shell's translation domain, using the
+exact msgids of the Shell's own window menu: `Hide` (minimize), `Restore`
+(restore or unmaximize), `Maximize`, and `Close`. Workspace entries reuse
+Mutter's `Workspace %d` (the generated workspace name); there is no generic
+`Move to Workspace` title anymore because the workspaces are listed directly.
 See `docs/ARCHITECTURE.md`. Actions are disabled when the window reports that
-it cannot be minimized, maximized, or closed, and each action re-checks window
-liveness when activated.
+it cannot be minimized, maximized, or closed, and each action re-checks the
+capability and managedness immediately before running. The menu watches the
+window's `unmanaged` signal, so a menu left open over a closed window becomes a
+no-op instead of touching a disposed window. Application responsiveness is not
+consulted, so an unresponsive application can still be minimized or closed.
 
 Selecting a workspace calls `Meta.Window.change_workspace()`. If the window was
 focused, the destination workspace is also activated; otherwise the active
@@ -267,6 +285,33 @@ the gesture:
   restore the cursor and resume overflow redistribution.
 
 The dragging item receives the `gnome-minitaskbar-dragging` style hint.
+
+Under RTL, `St.BoxLayout` mirrors the logical order. `_getDragTargetIndex()`
+reads the taskbar's text direction and compares pointer positions against item
+midpoints in the reading direction, so logical insertion indices stay correct.
+LTR behavior is unchanged. Full RTL visual parity (pill expansion, overflow
+placement) could not be exercised in the headless compositor, where RTL child
+allocation did not produce stable geometry; it needs an interactive check.
+
+## Accessibility and keyboard interaction
+
+Taskbar items are `St.Button`s with `can_focus: true`, an accessible push-button
+role (provided by St), and the window title as `accessible_name` (kept in sync
+with title changes). St.Button natively activates them with Space or Return
+(`st_button_key_press`), and the overflow button is focusable the same way.
+The overflow menu items are standard `PopupMenu` items, which are focusable and
+navigable with the arrow keys while the menu is open.
+
+The context menu is also reachable without a pointer: the Menu key or Shift+F10
+on a focused item emits `context-menu-requested`. Because the request is made
+from the key event, `PopupMenu.open()` starts key navigation on the first menu
+item automatically; Escape and outside clicks dismiss it through
+`Main.panel.menuManager`. The overflow button toggles its menu with Space,
+Return, the Menu key, or Shift+F10. Plain F10 is left to the shell.
+
+The `TaskbarIndicator` container itself keeps `can_focus: false`: it has no
+action of its own, and its accessible name (`Window taskbar`) describes the
+group.
 
 ## Overflow
 
@@ -457,7 +502,11 @@ Phase 5 coverage:
 - marquee stopping and resetting when focus moves away;
 - tooltip content, style, non-reactive placement below the panel, for focused
   and inactive windows;
-- marquee timeout and tooltip teardown on disable, and restart on re-enable.
+- one persistent tooltip actor reused across hover cycles, with a tracked and
+  cancellable hover delay;
+- marquee timeline and tooltip teardown on disable, and restart on re-enable;
+- C-side parent destruction stopping the marquee timeline through the
+  `destroy` signal.
 
 Phase 6 coverage:
 
@@ -475,7 +524,11 @@ Phase 6 coverage:
   with actor order matching the model at every step;
 - drag cancellation restoring the exact pre-drag sequence;
 - drag state cleared safely when the extension is disabled mid-drag;
-- context menu actor destroyed on disable.
+- context menu actor destroyed on disable;
+- closing an unresponsive-but-managed window from the menu, and a captured
+  menu becoming a no-op after its window is unmanaged;
+- keyboard context menu via the Menu key and Shift+F10 (plain F10 ignored),
+  with focusable, named taskbar items.
 
 Phase 7 coverage:
 
@@ -509,6 +562,7 @@ Phase 8 coverage:
 - a newly focused window moved to the front while overflow is active;
 - three repeated focus changes while overflow is present, each keeping the
   focused item visible and the model/actor/overflow consistent;
+- the overflow menu staying in authoritative order through an animated row removal;
 - manual reordering recalculating the layout and actor order.
 
 Phase 9 coverage:
@@ -526,6 +580,10 @@ Phase 9 coverage:
   zero;
 - overflow button appearing with its transition complete, then fading out and
   being removed after a mass window closure;
+- identity-based animation accounting: a stale completion cannot settle a
+  newer animation;
+- overflow button keyboard focus, panel-width recovery after a failed lookup,
+  and coalescing/cancellation of layout sources;
 - teardown during an active pill animation leaving no closing animations or
   taskbar actors behind.
 

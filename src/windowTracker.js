@@ -81,13 +81,13 @@ export function isWindowEligible(window) {
         if (!ELIGIBLE_WINDOW_TYPES.has(windowType))
             return false;
 
-        // Meta.Window exposes "is-alive" as a boolean property in GNOME 51;
-        // tolerate a callable accessor as well for API robustness.
-        const alive = typeof window.is_alive === 'function'
-            ? window.is_alive()
-            : window.is_alive;
-        if (!alive)
-            return false;
+        // Meta.Window's is-alive state reports application responsiveness:
+        // Mutter clears it when the client fails to answer a ping (see
+        // meta_window_check_alive/delete.c in Mutter 51), and the native
+        // window menu uses it only to offer a force-close dialog. An
+        // unresponsive application is still a managed window, so it must
+        // stay in the taskbar. Managedness is tracked through the window's
+        // `unmanaged` signal instead.
 
         // Honor WM/NET_WM skip-taskbar hints, Shell's window-list hiding, and
         // Mutter's own forced skip-taskbar rules (docks, utilities, dialogs
@@ -315,6 +315,10 @@ export class WindowEntry {
  * - `focused-window-changed(newEntry, oldEntry)`
  * - `workspaces-changed()`
  * - `active-workspace-changed(workspace)`
+ *
+ * Focus is resolved through transient dialogs: a focused dialog that is not a
+ * taskbar entry keeps its eligible transient ancestor focused, matching
+ * Shell.WindowTracker's focus-app behavior.
  */
 export class WindowTracker extends EventEmitter {
     constructor() {
@@ -361,6 +365,14 @@ export class WindowTracker extends EventEmitter {
         return this._focusedEntry;
     }
 
+    /**
+     * Mutter's current focus window, including excluded transient dialogs.
+     *
+     * Use focusedEntry for the eligible taskbar item: a focused transient
+     * dialog is represented by its taskbar parent there.
+     *
+     * @returns {Meta.Window | null} raw Mutter focus window
+     */
     get focusedWindow() {
         return this._active ? this._display?.focus_window ?? null : null;
     }
@@ -560,8 +572,10 @@ export class WindowTracker extends EventEmitter {
 
         connect('unmanaged', () =>
             this._onWindowUnmanaged(id, window));
-        connect('notify::skip-taskbar', () =>
-            this._reevaluateWindow(window));
+        connect('notify::skip-taskbar', () => {
+            this._reevaluateWindow(window);
+            this._onFocusWindowChanged();
+        });
         connect('notify::window-type', () =>
             this._reevaluateWindow(window));
         connect('notify::title', () =>
@@ -713,7 +727,8 @@ export class WindowTracker extends EventEmitter {
 
         const focusWindow = this._display?.focus_window ?? null;
         const focused = focusWindow !== null &&
-            this._getWindowId(focusWindow) === id;
+            this._getWindowId(
+                this._resolveFocusedWindow(focusWindow, id)) === id;
         if (focused)
             entry._setFocused(true);
 
@@ -873,14 +888,59 @@ export class WindowTracker extends EventEmitter {
     }
 
     /**
-     * @returns {WindowEntry | null} entry for Mutter's current focus window
+     * Resolve Mutter's focus window to the eligible window it belongs to.
+     *
+     * Transient dialogs (and other skip-taskbar windows) are intentionally not
+     * taskbar entries, but focusing one must keep its taskbar parent focused.
+     * This mirrors Shell.WindowTracker's focus-app resolution, which follows
+     * `get_transient_for()` while the focus window is skip-taskbar. Windows
+     * without an eligible ancestor resolve to null.
+     *
+     * @param {Meta.Window} window - Mutter focus window
+     * @param {number | null} candidateId - id treated as eligible even before
+     *   its entry is published
+     * @returns {Meta.Window | null} eligible window or null
+     * @private
+     */
+    _resolveFocusedWindow(window, candidateId = null) {
+        let current = window;
+        const visited = new Set();
+
+        while (current) {
+            const id = this._getWindowId(current);
+            if (id === null)
+                return null;
+
+            // Guard against a malformed transient cycle.
+            if (visited.has(id))
+                return null;
+            visited.add(id);
+
+            if (this._entries.has(id) || id === candidateId)
+                return current;
+
+            try {
+                current = current.get_transient_for();
+            } catch (error) {
+                // The parent may already be disposed.
+                current = null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @returns {WindowEntry | null} entry for Mutter's current focus window or
+     *   for the eligible ancestor of a focused transient window
      * @private
      */
     _findFocusedEntry() {
         if (!this._display)
             return null;
 
-        const focusWindow = this._display.focus_window;
+        const focusWindow = this._resolveFocusedWindow(
+            this._display.focus_window ?? null);
         if (!focusWindow)
             return null;
 

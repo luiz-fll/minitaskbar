@@ -48,6 +48,10 @@ export class Taskbar extends St.BoxLayout {
         this._layoutPending = false;
         this._contextMenu = null;
         this._dragState = null;
+        // Reasons why hover tooltips are currently suppressed (open popup,
+        // active drag). A set keeps overlapping states from re-enabling too
+        // early, mirroring the Dash's "no tooltip while its menu is open".
+        this._tooltipSuppression = new Set();
         this._overflowButton = null;
         this._overflowMenu = null;
         this._overflowNeeded = false;
@@ -57,6 +61,11 @@ export class Taskbar extends St.BoxLayout {
         this._iconSize = iconSize;
         this._active = false;
         this._destroyed = false;
+
+        // Cleanup must also run when the panel (or another parent) destroys
+        // this actor through the GObject/Clutter lifecycle, which bypasses a
+        // JS destroy() override. Clutter emits `destroy` from dispose().
+        this.connect('destroy', () => this._onDestroy());
 
         try {
             if (!tracker || !tracker.active) {
@@ -164,7 +173,14 @@ export class Taskbar extends St.BoxLayout {
         return this._closingButtons.size;
     }
 
-    destroy() {
+    /**
+     * Release panel/tracker subscriptions, timers, menus, and child items.
+     *
+     * Runs from the actor's `destroy` signal and is idempotent.
+     *
+     * @private
+     */
+    _onDestroy() {
         if (this._destroyed)
             return;
 
@@ -231,8 +247,6 @@ export class Taskbar extends St.BoxLayout {
         for (const button of this._buttonsById.values())
             button.destroy();
         this._buttonsById.clear();
-
-        super.destroy();
     }
 
     /**
@@ -248,7 +262,7 @@ export class Taskbar extends St.BoxLayout {
             return;
 
         const button = new WindowButton(entry, this._iconSize);
-        button.setTooltipEnabled(!this._dragState);
+        button.setTooltipEnabled(this._tooltipSuppression.size === 0);
         button.connect('context-menu-requested', () =>
             this._showContextMenu(button));
         button.connect('drag-begin', () => this._onDragBegin(button));
@@ -341,10 +355,14 @@ export class Taskbar extends St.BoxLayout {
 
         this._destroyContextMenu();
         this._contextMenu = new WindowContextMenu(button);
+        this._contextMenu.menu?.connect('open-state-changed', (_menu, open) =>
+            this._setTooltipSuppressed('context-menu', open));
         this._contextMenu.open();
     }
 
     _destroyContextMenu() {
+        this._setTooltipSuppressed('context-menu', false);
+
         if (!this._contextMenu)
             return;
 
@@ -477,8 +495,7 @@ export class Taskbar extends St.BoxLayout {
                 .map(item => item.entryId),
         };
 
-        for (const item of this._buttonsById.values())
-            item.setTooltipEnabled(false);
+        this._setTooltipSuppressed('drag', true);
 
         button.add_style_class_name('gnome-minitaskbar-dragging');
         button.cursor_type = Clutter.CursorType.GRABBING;
@@ -569,8 +586,26 @@ export class Taskbar extends St.BoxLayout {
             // The button may already be destroyed.
         }
 
+        this._setTooltipSuppressed('drag', false);
+    }
+
+    /**
+     * Enable or disable hover tooltips for a reason, without letting one
+     * reason re-enable tooltips that another still suppresses.
+     *
+     * @param {string} reason - 'drag', 'context-menu', or 'overflow-menu'
+     * @param {boolean} suppressed - whether this reason currently applies
+     * @private
+     */
+    _setTooltipSuppressed(reason, suppressed) {
+        if (suppressed)
+            this._tooltipSuppression.add(reason);
+        else
+            this._tooltipSuppression.delete(reason);
+
+        const enabled = this._tooltipSuppression.size === 0;
         for (const item of this._buttonsById.values())
-            item.setTooltipEnabled(true);
+            item.setTooltipEnabled(enabled);
     }
 
     _resumeAfterDrag() {
@@ -596,6 +631,7 @@ export class Taskbar extends St.BoxLayout {
      */
     _getDragTargetIndex(draggedId, stageX, visibleIds = null) {
         const allowed = visibleIds ? new Set(visibleIds) : null;
+        const rtl = this.get_text_direction() === Clutter.TextDirection.RTL;
         let targetIndex = 0;
         let found = false;
 
@@ -612,7 +648,11 @@ export class Taskbar extends St.BoxLayout {
             found = true;
             const [x] = button.get_transformed_position();
             const [width] = button.get_transformed_size();
-            if (stageX < x + width / 2)
+            const midpoint = x + width / 2;
+            // Items are packed in logical order, which St.BoxLayout mirrors
+            // under RTL. Insert before the first item whose midpoint the
+            // pointer has passed in the reading direction.
+            if (rtl ? stageX > midpoint : stageX < midpoint)
                 break;
             targetIndex++;
         }
@@ -779,7 +819,20 @@ export class Taskbar extends St.BoxLayout {
      * @private
      */
     _getLeftBox() {
-        return Main.panel?.statusArea?.activities?.container?.get_parent() ??
+        if (!Main.panel)
+            return null;
+
+        // Prefer the taskbar's own ancestry: it is the authoritative answer
+        // and does not depend on Activities being present in this session
+        // mode. During construction the indicator is not inserted yet, so
+        // fall back to the Activities button's parent, which is the same box.
+        let actor = this;
+        while (actor?.get_parent() && actor.get_parent() !== Main.panel)
+            actor = actor.get_parent();
+        if (actor?.get_parent() === Main.panel)
+            return actor;
+
+        return Main.panel.statusArea?.activities?.container?.get_parent() ??
             null;
     }
 
@@ -788,6 +841,11 @@ export class Taskbar extends St.BoxLayout {
      *
      * Deferred while items are animating or being dragged, then resumed when
      * the last animation settles.
+     *
+     * An idle source already runs before the next redraw, and this pass only
+     * flips visibility and starts transitions, so
+     * Meta.LaterType.BEFORE_REDRAW would add compositor coupling without
+     * preventing an intermediate frame. The source is cancelled on teardown.
      *
      * @private
      */
@@ -860,6 +918,9 @@ export class Taskbar extends St.BoxLayout {
                 break;
             }
         }
+        // A missing center section (other session modes) allocates no center
+        // width, so zero is correct rather than a reason to disable overflow.
+        // The cap below still matches Panel.vfunc_allocate.
 
         let centerOffset = 0;
         try {
@@ -1050,7 +1111,7 @@ export class Taskbar extends St.BoxLayout {
                 name: 'gnome-minitaskbar-overflow',
                 style_class: 'panel-button gnome-minitaskbar-item ' +
                     'gnome-minitaskbar-overflow-button',
-                can_focus: false,
+                can_focus: true,
                 reactive: true,
                 track_hover: true,
                 y_expand: true,
@@ -1071,6 +1132,18 @@ export class Taskbar extends St.BoxLayout {
                     this._overflowMenu?.toggle();
                     return Clutter.EVENT_STOP;
                 });
+            this._overflowButton.connect('key-press-event',
+                (_actor, event) => {
+                    const symbol = event.get_key_symbol();
+                    const menuKey = symbol === Clutter.KEY_Menu ||
+                        (symbol === Clutter.KEY_F10 &&
+                            (event.get_state() &
+                                Clutter.ModifierType.SHIFT_MASK) !== 0);
+                    if (!menuKey)
+                        return Clutter.EVENT_PROPAGATE;
+                    this._overflowMenu?.toggle();
+                    return Clutter.EVENT_STOP;
+                });
         }
 
         if (this._overflowButton.get_parent() !== this) {
@@ -1085,6 +1158,9 @@ export class Taskbar extends St.BoxLayout {
                 order: this._order,
                 iconSize: this._iconSize,
             });
+            this._overflowMenu.menu?.connect('open-state-changed',
+                (_menu, open) =>
+                    this._setTooltipSuppressed('overflow-menu', open));
         }
 
         this._overflowButton.remove_transition('opacity');

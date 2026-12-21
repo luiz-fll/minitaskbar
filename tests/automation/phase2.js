@@ -638,7 +638,8 @@ async function runScenario() {
         '--modal');
     const parentWindow = await waitForWindowByTitle('Phase2 Parent');
     const dialogWindow = await waitForWindowByTitle('Phase2 Dialog');
-    await waitForEntry(tracker, parentWindow, 'dialog parent tracked');
+    const parentEntry = await waitForEntry(
+        tracker, parentWindow, 'dialog parent tracked');
     await waitFor(() =>
         dialogWindow.get_window_type() === Meta.WindowType.MODAL_DIALOG &&
         dialogWindow.is_skip_taskbar(),
@@ -646,28 +647,29 @@ async function runScenario() {
 
     assert(!tracker.getEntry(dialogWindow),
         'transient modal dialog must be filtered out');
-    assert(!tracker.entries.some(entry => entry.id === dialogWindow.get_id()),
-        'filtered dialog must not appear in entries');
+    assert(!tracker.entries.some(entry =>
+        entry.id === dialogWindow.get_id()),
+    'filtered dialog must not appear in entries');
     assert(tracker.entries.every(entry =>
         !entry.window.is_skip_taskbar() &&
         !entry.window.is_override_redirect()),
     'tracked entries must exclude skip-taskbar and override-redirect windows');
 
-    // GNOME can focus an excluded transient dialog. The tracker must reflect
-    // actual GNOME focus, report no eligible focused entry, and never
-    // synthesize focus on the dialog's parent.
+    // Focusing a transient dialog must keep its taskbar parent focused: the
+    // tracker follows the transient chain like Shell.WindowTracker does for
+    // the focus app.
     events.clear();
     dialogWindow.activate(global.get_current_time());
     await waitFor(() =>
         global.display.focus_window?.get_id() === dialogWindow.get_id(),
     'transient modal dialog focused by GNOME');
-    await Scripting.waitLeisure();
+    await waitFor(() => tracker.focusedEntry?.id === parentEntry.id,
+        'focused transient resolves to its taskbar parent');
     assert(tracker.focusedWindow?.get_id() === dialogWindow.get_id(),
-        'focusedWindow must report the excluded GNOME focus window');
-    assert(tracker.focusedEntry === null,
-        'focused excluded dialog must leave focusedEntry null');
-    assert(tracker.entries.every(entry => !entry.focused),
-        'no tracked entry may be marked focused while a dialog is focused');
+        'focusedWindow must stay the raw Mutter focus window');
+    assert(tracker.entries.every(entry =>
+        entry.focused === (tracker.focusedEntry === entry)),
+    'exactly one entry may be focused');
 
     // Closing the focused dialog returns focus to an eligible window.
     dialogWindow.delete(global.get_current_time());
@@ -687,10 +689,72 @@ async function runScenario() {
     await waitFor(() => tracker.getEntry(parentWindow) === null,
         'parent entry removed with client');
 
+    // Nested transients: a modal dialog inside another modal dialog.
+    const nestedProc = spawnClient(
+        '--title', 'Phase2 Nested Parent',
+        '--transient-title', 'Phase2 Nested Dialog',
+        '--nested-transient-title', 'Phase2 Nested Inner',
+        '--modal');
+    const nestedParentWindow =
+        await waitForWindowByTitle('Phase2 Nested Parent');
+    const nestedDialogWindow =
+        await waitForWindowByTitle('Phase2 Nested Dialog');
+    const nestedInnerWindow =
+        await waitForWindowByTitle('Phase2 Nested Inner');
+    const nestedParentEntry = await waitForEntry(
+        tracker, nestedParentWindow, 'nested parent tracked');
+    await waitFor(() =>
+        nestedInnerWindow.get_window_type() ===
+            Meta.WindowType.MODAL_DIALOG &&
+        nestedInnerWindow.is_skip_taskbar() &&
+        !tracker.getEntry(nestedInnerWindow),
+    'nested transient dialog is excluded from the taskbar');
+
+    nestedInnerWindow.activate(global.get_current_time());
+    await waitFor(() =>
+        global.display.focus_window?.get_id() === nestedInnerWindow.get_id(),
+    'nested transient dialog focused by GNOME');
+    await waitFor(() => tracker.focusedEntry?.id === nestedParentEntry.id,
+        'nested transient resolves through the chain to the taskbar parent');
+
+    // A parent that leaves the taskbar leaves the focused transient
+    // unresolved, and restoring the parent reconciles focus again.
+    nestedParentWindow.hide_from_window_list();
+    await waitFor(() => tracker.getEntry(nestedParentWindow) === null,
+        'parent removed from the taskbar');
+    await waitFor(() => tracker.focusedEntry === null,
+        'focused transient without an eligible parent resolves to null');
+    nestedParentWindow.show_in_window_list();
+    await waitFor(() => tracker.focusedEntry?.id === nestedParentEntry.id,
+        'focus reconciles when the parent returns to the taskbar');
+
+    stopClient(nestedProc);
+    await waitFor(() =>
+        findWindowByTitle('Phase2 Nested Parent') === null &&
+        findWindowByTitle('Phase2 Nested Dialog') === null &&
+        findWindowByTitle('Phase2 Nested Inner') === null,
+    'nested dialog client windows removed');
+
     // Dynamic skip-taskbar changes via Shell's hide/show window list API.
     const betaWindowNow = betaWindow;
     const betaEntryNow = await waitForEntry(
         tracker, betaWindowNow, 'Beta tracked before skip toggle');
+
+    // An unresponsive application is still a managed window: is_alive is a
+    // ping result, not a managedness flag, so it must not affect eligibility.
+    const aliveDescriptor =
+        Object.getOwnPropertyDescriptor(betaWindowNow, 'is_alive');
+    Object.defineProperty(betaWindowNow, 'is_alive',
+        {configurable: true, value: false});
+    tracker._reevaluateWindow(betaWindowNow);
+    assert(tracker.getEntry(betaWindowNow),
+        'unresponsive managed window must remain in the taskbar');
+    if (aliveDescriptor)
+        Object.defineProperty(betaWindowNow, 'is_alive', aliveDescriptor);
+    else
+        Reflect.deleteProperty(betaWindowNow, 'is_alive');
+    tracker._reevaluateWindow(betaWindowNow);
+
     events.clear();
 
     betaWindowNow.hide_from_window_list();

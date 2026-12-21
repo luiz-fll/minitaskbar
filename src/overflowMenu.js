@@ -139,17 +139,6 @@ export class OverflowWindowItem extends PopupMenu.PopupBaseMenuItem {
     }
 
     /**
-     * Stop the row marquee before destroying the menu item.
-     */
-    destroy() {
-        if (this._marquee) {
-            this._marquee.destroy();
-            this._marquee = null;
-        }
-        super.destroy();
-    }
-
-    /**
      * Recreate the icon from the current application association.
      *
      * @private

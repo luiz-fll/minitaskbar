@@ -1,3 +1,4 @@
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -251,6 +252,62 @@ async function runScenario() {
         assert(button.get_height() === Main.panel.height,
             `button ${button.entryId} hover pill must match panel height`);
     }
+
+    // Keyboard accessibility: taskbar items are focusable panel buttons with
+    // an accessible name, and the context menu is reachable without a mouse.
+    for (const button of taskbar.buttons) {
+        assert(button.can_focus,
+            `button ${button.entryId} must participate in keyboard focus`);
+        assert(button.accessible_name.length > 0,
+            `button ${button.entryId} must expose an accessible name`);
+    }
+
+    const keyboardButton = taskbar.buttons[0];
+    let keyboardRequests = 0;
+    const keyboardSignal = keyboardButton.connect('context-menu-requested',
+        () => keyboardRequests++);
+    const keyEvent = (symbol, state = 0) => ({
+        get_key_symbol: () => symbol,
+        get_state: () => state,
+    });
+
+    assert(keyboardButton._onKeyPress(keyEvent(Clutter.KEY_Menu)) ===
+        Clutter.EVENT_STOP,
+    'the Menu key must be consumed');
+    assert(keyboardRequests === 1,
+        'the Menu key must request the context menu');
+    assert(taskbar.contextMenu?.sourceButton === keyboardButton,
+        'keyboard request must open the context menu for the button');
+    taskbar._destroyContextMenu();
+
+    assert(keyboardButton._onKeyPress(
+        keyEvent(Clutter.KEY_F10, Clutter.ModifierType.SHIFT_MASK)) ===
+        Clutter.EVENT_STOP,
+    'Shift+F10 must be consumed');
+    assert(keyboardRequests === 2,
+        'Shift+F10 must request the context menu');
+    taskbar._destroyContextMenu();
+
+    assert(keyboardButton._onKeyPress(keyEvent(Clutter.KEY_F10)) ===
+        Clutter.EVENT_PROPAGATE,
+    'plain F10 must not open the context menu');
+    assert(keyboardRequests === 2,
+        'plain F10 must not request the context menu');
+    keyboardButton.disconnect(keyboardSignal);
+
+    // Icon size comes from the active panel theme, with a documented
+    // fallback when no panel anchor is available.
+    const extension = getExtension();
+    const indicatorModule = await import(
+        extension.dir.get_child('src')
+            .get_child('taskbarIndicator.js').get_uri());
+    const themedIconSize = indicatorModule.getPanelIconSize();
+    assert(themedIconSize > 0 && themedIconSize < Main.panel.height,
+        'panel icon size must come from the theme and fit the panel');
+    assert(themedIconSize === taskbar.iconSize,
+        'taskbar must use the panel icon size');
+    assert(indicatorModule.getPanelIconSize(null) === 16,
+        'missing panel anchor must use the documented 16px fallback');
 
     // Focus state follows GNOME focus.
     alphaWindow.activate(global.get_current_time());

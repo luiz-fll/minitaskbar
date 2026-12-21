@@ -1,4 +1,9 @@
+import GLib from 'gi://GLib';
+
 import {EventEmitter} from 'resource:///org/gnome/shell/misc/signals.js';
+
+const ORDER_SETTING_KEY = 'window-order';
+const SAVE_DEBOUNCE_MS = 250;
 
 /**
  * Authoritative ordering model for tracked taskbar windows.
@@ -10,18 +15,26 @@ import {EventEmitter} from 'resource:///org/gnome/shell/misc/signals.js';
  *
  * A visual taskbar and the overflow menu must both consume this single order
  * rather than maintaining another logical or visual sequence.
+ *
+ * When a GSettings object is supplied, explicit ordering changes are persisted
+ * so the order survives the lock screen, where GNOME Shell disables ordinary
+ * extensions and re-enables them after unlocking.
  */
 export class WindowOrder extends EventEmitter {
     /**
      * @param {WindowTracker} tracker - active tracker
+     * @param {object} [options] - options
+     * @param {object} [options.settings] - Gio.Settings with window-order
      */
-    constructor(tracker) {
+    constructor(tracker, {settings = null} = {}) {
         super();
 
         this._tracker = null;
         this._trackerSignalIds = [];
         this._entries = [];
         this._indexById = new Map();
+        this._settings = settings;
+        this._saveSourceId = 0;
         this._active = false;
         this._destroyed = false;
 
@@ -53,6 +66,8 @@ export class WindowOrder extends EventEmitter {
                 this._indexById.set(entry.id, this._entries.length);
                 this._entries.push(entry);
             }
+
+            this._restoreOrder();
         } catch (error) {
             this.destroy();
             throw error;
@@ -134,6 +149,7 @@ export class WindowOrder extends EventEmitter {
         this._entries.splice(targetIndex, 0, entry);
         this._rebuildIndex();
 
+        this._scheduleOrderSave();
         this.emit('window-moved', entry, oldIndex, targetIndex);
         return true;
     }
@@ -178,6 +194,7 @@ export class WindowOrder extends EventEmitter {
 
         this._entries = [...prefix, entry, ...suffix, ...displaced];
         this._rebuildIndex();
+        this._scheduleOrderSave();
 
         this.emit(
             'left-expansion-applied',
@@ -188,12 +205,116 @@ export class WindowOrder extends EventEmitter {
         return true;
     }
 
+    /**
+     * Apply a persisted order to the seeded entries.
+     *
+     * Unknown and duplicate ids are ignored; entries that are not persisted
+     * keep their deterministic stable-sequence order after the restored ones.
+     * A settings read failure leaves the natural order untouched.
+     *
+     * @private
+     */
+    _restoreOrder() {
+        if (!this._settings)
+            return;
+
+        let saved;
+        try {
+            saved = this._settings.get_strv(ORDER_SETTING_KEY);
+        } catch (error) {
+            logError(error, 'Failed to read the taskbar window order');
+            return;
+        }
+
+        if (saved.length === 0)
+            return;
+
+        const byId = new Map(this._entries.map(entry => [entry.id, entry]));
+        const restored = [];
+        const restoredIds = new Set();
+
+        for (const value of saved) {
+            const id = Number.parseInt(value, 10);
+            if (!Number.isInteger(id) || restoredIds.has(id))
+                continue;
+            restoredIds.add(id);
+            const entry = byId.get(id);
+            if (entry)
+                restored.push(entry);
+        }
+
+        if (restored.length === 0)
+            return;
+
+        for (const entry of this._entries) {
+            if (!restoredIds.has(entry.id))
+                restored.push(entry);
+        }
+
+        this._entries = restored;
+        this._rebuildIndex();
+    }
+
+    /**
+     * Coalesce rapid ordering changes (drag updates) into one settings write.
+     *
+     * @private
+     */
+    _scheduleOrderSave() {
+        if (!this._settings || this._saveSourceId || this._destroyed)
+            return;
+
+        this._saveSourceId = GLib.timeout_add_once(
+            GLib.PRIORITY_DEFAULT, SAVE_DEBOUNCE_MS, () => {
+                this._saveSourceId = 0;
+                this._saveOrder();
+                return GLib.SOURCE_REMOVE;
+            });
+    }
+
+    /**
+     * Persist the current order, ignoring settings failures.
+     *
+     * @private
+     */
+    _saveOrder() {
+        if (!this._settings)
+            return;
+
+        try {
+            this._settings.set_strv(ORDER_SETTING_KEY,
+                this._entries.map(entry => String(entry.id)));
+        } catch (error) {
+            logError(error, 'Failed to persist the taskbar window order');
+        }
+    }
+
+    /**
+     * Write a pending order change immediately (extension disable/lock).
+     *
+     * @private
+     */
+    _flushOrderSave() {
+        if (!this._saveSourceId)
+            return;
+
+        try {
+            GLib.source_remove(this._saveSourceId);
+        } catch (error) {
+            // The timeout may already have fired.
+        }
+        this._saveSourceId = 0;
+        this._saveOrder();
+    }
+
     destroy() {
         if (this._destroyed)
             return;
 
+        this._flushOrderSave();
         this._destroyed = true;
         this._active = false;
+        this._settings = null;
 
         if (this._tracker) {
             for (const signalId of this._trackerSignalIds) {

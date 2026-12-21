@@ -229,6 +229,8 @@ async function runScenario() {
     await waitFor(() => taskbar.overflowMenu?.isOpen,
         'overflow menu opens');
     const menu = taskbar.overflowMenu;
+    assert(taskbar.buttons.every(button => !button.tooltipEnabled),
+        'open overflow menu must suppress taskbar tooltips');
 
     await waitFor(() => menu.items.length === taskbar.overflowEntries.length,
         'menu item count matches overflow count');
@@ -282,6 +284,8 @@ async function runScenario() {
     await waitFor(() =>
         taskbar.getButtonById(activateEntry.id)?.visible,
     'activated window becomes visible in the main taskbar');
+    await waitFor(() => taskbar.buttons.every(button => button.tooltipEnabled),
+        'closing the overflow menu must re-enable tooltips');
 
     // ---------------------------------------------------------------------
     // Close button removes the window and animates the entry away

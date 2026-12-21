@@ -1,11 +1,9 @@
 import cairo from 'cairo';
-import GLib from 'gi://GLib';
+import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import PangoCairo from 'gi://PangoCairo';
 import St from 'gi://St';
-
-const TICK_INTERVAL_MS = 16;
 
 /**
  * Horizontally clipped single-line title with continuous marquee scrolling.
@@ -17,6 +15,10 @@ const TICK_INTERVAL_MS = 16;
  * Edge fading is a true alpha gradient applied as a mask to the drawn text,
  * not an overlay colored like the background. It therefore blends correctly
  * over the pill, the panel, and the transparent overview panel.
+ *
+ * Scrolling is driven by one Clutter.Timeline associated with this actor, so
+ * updates are synchronized with the compositor frame clock and the timeline
+ * stops with the actor. It never runs while scrolling is disabled.
  */
 export class MarqueeLabel extends St.DrawingArea {
     static {
@@ -54,14 +56,16 @@ export class MarqueeLabel extends St.DrawingArea {
         this._period = 0;
         this._offset = 0;
         this._enabled = false;
-        this._sourceId = 0;
-        this._startUs = 0;
+        this._timeline = null;
         this._destroyed = false;
         this._textColor = null;
         this._fadeGradient = null;
         this._fadeGradientKey = '';
 
         this.connect('repaint', () => this._onRepaint());
+        // Clutter emits `destroy` from dispose(), so cleanup also runs when a
+        // parent or the C side destroys this actor instead of our JS code.
+        this.connect('destroy', () => this._onDestroy());
     }
 
     /** @returns {number} fixed viewport width */
@@ -94,9 +98,9 @@ export class MarqueeLabel extends St.DrawingArea {
         return this._fadeWidth;
     }
 
-    /** @returns {boolean} whether the marquee timeout is running */
+    /** @returns {boolean} whether the marquee timeline is running */
     get scrolling() {
-        return this._sourceId !== 0;
+        return this._timeline !== null;
     }
 
     /** @returns {number} current scroll offset in pixels */
@@ -142,19 +146,16 @@ export class MarqueeLabel extends St.DrawingArea {
     }
 
     /**
-     * Stop the marquee timeout before destroying the drawing area.
+     * Stop the marquee timeline. Kept for callers that destroy the actor
+     * explicitly; the `destroy` signal performs the same idempotent cleanup
+     * for C-side destruction.
      */
-    destroy() {
+    _onDestroy() {
         if (this._destroyed)
             return;
 
-        if (this._sourceId) {
-            GLib.source_remove(this._sourceId);
-            this._sourceId = 0;
-        }
-        this._offset = 0;
         this._destroyed = true;
-        super.destroy();
+        this._stopTimeline();
     }
 
     /**
@@ -196,23 +197,31 @@ export class MarqueeLabel extends St.DrawingArea {
     }
 
     /**
-     * Start the scroll timeout when the text is wider than the viewport.
+     * Start the frame-clock-driven scroll timeline when the text is wider
+     * than the viewport.
+     *
+     * The timeline is associated with this actor, so it is driven by the same
+     * frame clock as the compositor and is stopped automatically if the actor
+     * is destroyed. One repeating period keeps exactly one timeline alive per
+     * marquee.
      *
      * @private
      */
     _start() {
-        if (this._sourceId || !this._enabled ||
+        if (this._timeline || this._destroyed || !this._enabled ||
             this._textWidth <= this._viewportWidth || this._period <= 0) {
             return;
         }
 
         this._offset = 0;
-        this._startUs = GLib.get_monotonic_time();
-        this._sourceId = GLib.timeout_add(
-            GLib.PRIORITY_DEFAULT, TICK_INTERVAL_MS, () => {
-                this._tick();
-                return GLib.SOURCE_CONTINUE;
-            });
+        const duration = Math.max(1,
+            Math.round(this._period / this._speed * 1000));
+        const timeline = new Clutter.Timeline({actor: this, duration});
+        timeline.repeat_count = -1;
+        timeline.connect('new-frame', (_timeline, msecs) =>
+            this._onFrame(msecs));
+        this._timeline = timeline;
+        timeline.start();
     }
 
     /**
@@ -221,23 +230,41 @@ export class MarqueeLabel extends St.DrawingArea {
      * @private
      */
     _stop() {
-        if (this._sourceId) {
-            GLib.source_remove(this._sourceId);
-            this._sourceId = 0;
-        }
-
-        this._offset = 0;
-        this.queue_repaint();
+        this._stopTimeline();
+        if (!this._destroyed)
+            this.queue_repaint();
     }
 
     /**
-     * Advance the marquee offset and request a repaint.
+     * Tear down the timeline without touching the actor.
      *
      * @private
      */
-    _tick() {
-        const elapsed = (GLib.get_monotonic_time() - this._startUs) / 1e6;
-        this._offset = (elapsed * this._speed) % this._period;
+    _stopTimeline() {
+        const timeline = this._timeline;
+        this._timeline = null;
+        if (timeline) {
+            try {
+                timeline.stop();
+            } catch (error) {
+                // The timeline may already be stopped with the actor.
+            }
+        }
+        this._offset = 0;
+    }
+
+    /**
+     * Advance the marquee offset from the timeline's elapsed time and request
+     * a repaint.
+     *
+     * @param {number} msecs - elapsed milliseconds in the current repeat
+     * @private
+     */
+    _onFrame(msecs) {
+        if (this._destroyed || !this._timeline)
+            return;
+
+        this._offset = ((msecs / 1000) * this._speed) % this._period;
         this.queue_repaint();
     }
 

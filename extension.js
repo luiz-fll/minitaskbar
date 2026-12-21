@@ -47,9 +47,18 @@ class MiniTaskbarExtension extends Extension {
             tracker = new WindowTracker();
             this._tracker = tracker;
 
+            // GSettings is optional: a missing/broken schema must not prevent
+            // the taskbar from working, it only disables order persistence.
+            let settings = null;
+            try {
+                settings = this.getSettings();
+            } catch (error) {
+                logError(error, 'Taskbar order persistence is unavailable');
+            }
+
             // WindowOrder subscribes to the tracker before seeding its initial
             // order from the tracker snapshot.
-            order = new WindowOrder(tracker);
+            order = new WindowOrder(tracker, {settings});
             this._order = order;
 
             indicator = new TaskbarIndicator(tracker, order);

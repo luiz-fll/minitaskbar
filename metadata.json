@@ -5,6 +5,7 @@
   "shell-version": [
     "51"
   ],
+  "settings-schema": "org.gnome.shell.extensions.gnome-minitaskbar",
   "version": 1,
   "version-name": "0.1.0"
 }

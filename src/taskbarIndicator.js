@@ -12,22 +12,51 @@ export const TASKBAR_ROLE = 'gnome-minitaskbar';
 
 const FALLBACK_ICON_SIZE = 16;
 
-// The shell theme sizes panel icons at 1.091em relative to the panel font.
-const PANEL_ICON_SIZE_RATIO = 1.091;
-
 /**
- * Derive the icon size used by other panel components from the panel font.
+ * Read the icon size used by the panel's standard status icons.
  *
+ * St.ThemeNode resolves generic CSS lengths with lookup_length(); St.Icon
+ * itself uses the inherited `icon-size` property the same way. A temporary
+ * icon carrying the panel's `system-status-icon` style class is placed inside
+ * the panel for one synchronous theme query and destroyed immediately, so no
+ * actor is left attached and no CSS selector is duplicated here.
+ *
+ * @param {St.Widget | null} anchor - actor inside the panel whose theme
+ *   context should be used
  * @returns {number} icon size in logical pixels
  */
-function getPanelIconSize() {
+export function getPanelIconSize(
+    anchor = Main.panel?.statusArea?.activities ?? null) {
     try {
-        const container = Main.panel?.statusArea?.activities?.container;
-        const fontSize = container?.get_theme_node()?.get_font_size() ?? 0;
-        if (fontSize > 0)
-            return Math.round(fontSize * PANEL_ICON_SIZE_RATIO);
+        if (!anchor)
+            throw new Error('panel activities indicator is unavailable');
+
+        const probe = new St.Icon({
+            style_class: 'system-status-icon',
+            icon_name: 'view-more-symbolic',
+            icon_size: FALLBACK_ICON_SIZE,
+        });
+
+        try {
+            anchor.add_child(probe);
+            const [found, length] =
+                probe.get_theme_node().lookup_length('icon-size', false);
+            if (found && length > 0) {
+                const {scaleFactor} =
+                    St.ThemeContext.get_for_stage(global.stage);
+                const size = Math.round(length / (scaleFactor || 1));
+                if (size > 0)
+                    return size;
+            }
+        } finally {
+            probe.destroy();
+        }
+
+        throw new Error('the current theme defines no panel icon-size');
     } catch (error) {
-        // Fall back to the standard panel icon size.
+        console.warn(
+            `Mini Taskbar: could not read the panel icon size, ` +
+            `using ${FALLBACK_ICON_SIZE}px: ${error.message}`);
     }
 
     return FALLBACK_ICON_SIZE;

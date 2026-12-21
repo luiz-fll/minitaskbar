@@ -10,25 +10,26 @@ const ROLE = 'gnome-minitaskbar';
 const TIMEOUT_MS = 7000;
 const POLL_MS = 50;
 
-// Exact msgids from Mutter 51's catalog (data/50-mutter-windows.xml):
-// "Hide window" is Mutter's minimize action, "Restore window" covers both
-// restore-from-minimized and unmaximize, "Maximize window", "Close window".
-const MUTTER_MSGIDS = {
-    minimize: 'Hide window',
-    restore: 'Restore window',
-    maximize: 'Maximize window',
-    close: 'Close window',
+// Exact msgids from GNOME Shell 51's own window menu (js/ui/windowMenu.js):
+// "Hide" minimizes, "Restore" covers restore-from-minimized and unmaximize,
+// "Maximize", and "Close". Workspace names reuse Mutter's "Workspace %d".
+const SHELL_MSGIDS = {
+    minimize: 'Hide',
+    restore: 'Restore',
+    maximize: 'Maximize',
+    close: 'Close',
 };
 
-// Installed pt_BR Mutter catalog values, used only to verify that a real
+// Installed pt_BR GNOME Shell catalog values, used only to verify that a real
 // translation is picked up (English is the msgid fallback).
 const PT_BR = {
-    minimize: 'Ocultar a janela',
-    restore: 'Restaurar a janela',
-    maximize: 'Maximizar a janela',
-    close: 'Fechar a janela',
+    minimize: 'Ocultar',
+    restore: 'Restaurar',
+    maximize: 'Maximizar',
+    close: 'Fechar',
 };
 
+const ShellTranslations = domain('gnome-shell');
 const MutterTranslations = domain('mutter');
 
 const SUPPORT_SCRIPT = Gio.File.new_for_uri(import.meta.url)
@@ -97,13 +98,13 @@ function language() {
 
 function expectedLabel(kind) {
     const lang = language();
-    const msgid = MUTTER_MSGIDS[kind];
+    const msgid = SHELL_MSGIDS[kind];
 
     if (lang.startsWith('pt'))
         return PT_BR[kind];
     if (lang.startsWith('en') || lang === 'c' || lang === 'posix')
         return msgid;
-    return MutterTranslations.gettext(msgid);
+    return ShellTranslations.gettext(msgid);
 }
 
 function expectedWorkspaceName(index) {
@@ -168,7 +169,7 @@ async function runScenario() {
     menu.minimizeItem.activate(null);
     await waitFor(() => !window.minimized, 'window restored');
 
-    // Maximized window: unmaximize also uses Mutter's restore wording.
+    // Maximized window: unmaximize also uses the Shell's restore wording.
     window.maximize();
     await waitFor(() => window.is_maximized(), 'window maximized');
     menu = await reopenMenu();
@@ -177,9 +178,11 @@ async function runScenario() {
     window.unmaximize();
 
     // Missing catalog entries fall back to the English msgid, never empty.
-    const unknown = 'MiniTaskbar message absent from Mutter';
-    assert(MutterTranslations.gettext(unknown) === unknown,
+    const unknown = 'MiniTaskbar message absent from GNOME Shell';
+    assert(ShellTranslations.gettext(unknown) === unknown,
         'unknown messages must fall back to the English msgid');
+    assert(MutterTranslations.gettext('Workspace %d').length > 0,
+        'Mutter workspace-name msgid must resolve in every locale');
     for (const item of [menu.minimizeItem, menu.maximizeItem, menu.closeItem])
         assert(item.label.text.length > 0, 'no action label may be empty');
 

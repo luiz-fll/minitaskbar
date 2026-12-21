@@ -25,6 +25,9 @@ const TOOLTIP_DELAY_MS = 300;
  * fixed-width title viewport; inactive items show only the icon. The title
  * scrolls continuously while focused and long, and a full-title tooltip is
  * shown below the panel on hover.
+ *
+ * Items are keyboard focusable: Space/Return activate them (via St.Button)
+ * and the Menu key or Shift+F10 opens the context menu.
  */
 export class WindowButton extends St.Button {
     static {
@@ -48,7 +51,9 @@ export class WindowButton extends St.Button {
     constructor(entry, iconSize) {
         super({
             style_class: 'panel-button gnome-minitaskbar-item',
-            can_focus: false,
+            // Panel items participate in keyboard navigation; St.Button
+            // handles Space/Return activation once focusable.
+            can_focus: true,
             reactive: true,
             track_hover: true,
             y_expand: true,
@@ -63,12 +68,30 @@ export class WindowButton extends St.Button {
         this._tooltip = null;
         this._tooltipEnabled = true;
         this._tooltipTimeoutId = 0;
-        this._tooltipDestroyTimeoutId = 0;
-        this._pendingTooltipDestroy = [];
         this._dragging = false;
         this._suppressClick = false;
         this._pillGeneration = 0;
-        this._animationCount = 0;
+        this._animationTokens = new Set();
+        this._nextAnimationToken = 1;
+        this._destroyed = false;
+
+        // A persistent tooltip follows the Dash pattern: create it once,
+        // hide/show it, and destroy it with the button. Recreating it per
+        // hover leaves unallocated actors behind and needs a delayed destroy
+        // workaround. It lives in the chrome layer, not among our children.
+        this._tooltip = new St.Label({
+            style_class: 'dash-label',
+            reactive: false,
+            can_focus: false,
+            text: '',
+        });
+        this._tooltip.hide();
+        Main.layoutManager.addChrome(this._tooltip);
+
+        // Cleanup must also run when a parent destroys this actor through the
+        // GObject/Clutter lifecycle, which does not call the JS destroy()
+        // method. The signal is emitted from Clutter.Actor.dispose().
+        this.connect('destroy', () => this._onDestroy());
 
         this._contentBox = new St.BoxLayout({
             y_align: Clutter.ActorAlign.CENTER,
@@ -97,6 +120,8 @@ export class WindowButton extends St.Button {
         this.connect('clicked', () => this._onClicked());
         this.connect('button-press-event', (_actor, event) =>
             this._onButtonPress(event));
+        this.connect('key-press-event', (_actor, event) =>
+            this._onKeyPress(event));
 
         // The pan gesture provides drag thresholding and keeps receiving
         // motion after the pointer leaves the button. Reordering itself is
@@ -168,7 +193,7 @@ export class WindowButton extends St.Button {
             this._marquee.viewportWidth;
     }
 
-    /** @returns {St.Label | null} visible tooltip actor */
+    /** @returns {St.Label | null} tooltip actor while the button lives */
     get tooltipActor() {
         return this._tooltip;
     }
@@ -207,97 +232,17 @@ export class WindowButton extends St.Button {
     /** Show the full-title tooltip below the panel. */
     showTooltip() {
         const title = this._entry.title;
-        if (title === '')
+        if (title === '' || !this._tooltip || this._destroyed)
             return;
 
-        // Create a fresh actor for every appearance and position it before
-        // its first allocation. Repositioning an already allocated actor
-        // queues a relayout that may still be pending when it is hidden.
-        this.hideTooltip();
-        // Reuse GNOME Shell's own dash/window-caption tooltip styling and
-        // chrome layer instead of inventing a lookalike.
-        this._tooltip = new St.Label({
-            style_class: 'dash-label',
-            reactive: false,
-            can_focus: false,
-            text: title,
-        });
-        Main.layoutManager.addChrome(this._tooltip);
+        this._tooltip.text = title;
         this._positionTooltip();
         this._tooltip.show();
     }
 
-    /** Hide and destroy the tooltip. */
+    /** Hide the tooltip; it is reused by the next hover. */
     hideTooltip() {
-        if (!this._tooltip)
-            return;
-
-        const tooltip = this._tooltip;
-        this._tooltip = null;
-
-        if (tooltip.has_allocation()) {
-            this._removeTooltipActor(tooltip);
-            return;
-        }
-
-        // Destroying an actor whose first allocation is still queued makes
-        // Clutter try to allocate a disposed actor. Keep it alive but
-        // invisible for one frame, then remove it. The timeout id is stored so
-        // repeated hides and teardown can manage it.
-        tooltip.opacity = 0;
-        this._pendingTooltipDestroy.push(tooltip);
-
-        if (this._tooltipDestroyTimeoutId)
-            return;
-
-        this._tooltipDestroyTimeoutId = GLib.timeout_add_once(
-            GLib.PRIORITY_DEFAULT, 50, () => {
-                this._tooltipDestroyTimeoutId = 0;
-                const pending = this._pendingTooltipDestroy;
-                this._pendingTooltipDestroy = [];
-                for (const actor of pending)
-                    this._removeTooltipActor(actor);
-            });
-    }
-
-    _removeTooltipActor(actor) {
-        if (!actor)
-            return;
-
-        try {
-            Main.layoutManager.removeChrome(actor);
-            actor.destroy();
-        } catch (error) {
-            // The actor may already be gone.
-        }
-    }
-
-    /**
-     * Cancel the instance-bound tooltip-destroy timeout and hand any pending
-     * actors to a detached cleanup. The detached callback references only the
-     * actors, never this button, so it is safe after destruction.
-     */
-    _detachPendingTooltipCleanup() {
-        if (this._tooltipDestroyTimeoutId) {
-            GLib.source_remove(this._tooltipDestroyTimeoutId);
-            this._tooltipDestroyTimeoutId = 0;
-        }
-
-        const pending = this._pendingTooltipDestroy;
-        this._pendingTooltipDestroy = [];
-        if (pending.length === 0)
-            return;
-
-        GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 50, () => {
-            for (const actor of pending) {
-                try {
-                    Main.layoutManager.removeChrome(actor);
-                    actor.destroy();
-                } catch (error) {
-                    // Already destroyed.
-                }
-            }
-        });
+        this._tooltip?.hide();
     }
 
     /**
@@ -308,7 +253,7 @@ export class WindowButton extends St.Button {
      */
     animateOpen() {
         this._resetAnimations();
-        this._beginAnimation();
+        const token = this._beginAnimation();
         const openGeneration = ++this._pillGeneration;
         this.set_pivot_point(0.5, 0.5);
         this.opacity = 0;
@@ -327,12 +272,13 @@ export class WindowButton extends St.Button {
             duration: ANIMATION.OPEN_MS,
             mode: EASING,
             onComplete: () => {
-                if (openGeneration === this._pillGeneration &&
+                if (!this._destroyed &&
+                    openGeneration === this._pillGeneration &&
                     this._entry.focused) {
                     const generation = ++this._pillGeneration;
                     this._animatePill(true, generation, true, {reset: false});
                 }
-                this._endAnimation();
+                this._endAnimation(token);
             },
         });
     }
@@ -344,7 +290,7 @@ export class WindowButton extends St.Button {
      */
     animateClose(onComplete = null) {
         this._resetAnimations();
-        this._beginAnimation();
+        const token = this._beginAnimation();
         const generation = ++this._pillGeneration;
         this._marquee.setScrollingEnabled(false);
         this._marquee.remove_transition('width');
@@ -358,8 +304,9 @@ export class WindowButton extends St.Button {
                 duration: ANIMATION.CLOSE_MS,
                 mode: EASING_IN,
                 onComplete: () => {
-                    this._endAnimation();
-                    onComplete?.();
+                    this._endAnimation(token);
+                    if (!this._destroyed)
+                        onComplete?.();
                 },
             });
         };
@@ -370,8 +317,10 @@ export class WindowButton extends St.Button {
                 duration: ANIMATION.PILL_RETRACT_MS,
                 mode: EASING,
                 onComplete: () => {
-                    if (generation !== this._pillGeneration)
+                    if (this._destroyed ||
+                        generation !== this._pillGeneration) {
                         return;
+                    }
                     this._marquee.hide();
                     shrink();
                 },
@@ -382,24 +331,43 @@ export class WindowButton extends St.Button {
     }
 
     /**
-     * Release transitions, pending tooltip work, and child actors.
+     * Release transitions, timers, tooltip chrome, and animation state.
+     *
+     * Runs from the actor's `destroy` signal (covering both an explicit
+     * destroy() and C-side parent destruction) and is idempotent.
+     *
+     * @private
      */
-    destroy() {
+    _onDestroy() {
+        if (this._destroyed)
+            return;
+        this._destroyed = true;
+
         this.remove_all_transitions();
         this._cancelTooltipTimeout();
+        this._animationTokens.clear();
+
         if (this._dragging) {
             this._dragging = false;
             this.emit('drag-cancel');
         }
-        if (this._tooltip)
-            this.hideTooltip();
-        this._detachPendingTooltipCleanup();
+
+        const tooltip = this._tooltip;
+        this._tooltip = null;
+        if (tooltip) {
+            try {
+                Main.layoutManager.removeChrome(tooltip);
+            } catch (error) {
+                // The chrome actor may already be gone.
+            }
+            tooltip.destroy();
+        }
+
         if (this._marquee) {
             this._marquee.remove_all_transitions();
             this._marquee.destroy();
             this._marquee = null;
         }
-        super.destroy();
     }
 
     /**
@@ -516,6 +484,36 @@ export class WindowButton extends St.Button {
         }
 
         if (mouseButton !== 3)
+            return Clutter.EVENT_PROPAGATE;
+
+        this.hideTooltip();
+        this.emit('context-menu-requested');
+        return Clutter.EVENT_STOP;
+    }
+
+    /**
+     * Open the context menu from the keyboard (Menu key or Shift+F10).
+     *
+     * Space/Return activation is handled by St.Button itself.
+     *
+     * @param {Clutter.Event} event - key event
+     * @returns {boolean} event propagation result
+     * @private
+     */
+    _onKeyPress(event) {
+        let symbol;
+        let state;
+        try {
+            symbol = event.get_key_symbol();
+            state = event.get_state();
+        } catch (error) {
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        const menuKey = symbol === Clutter.KEY_Menu ||
+            (symbol === Clutter.KEY_F10 &&
+                (state & Clutter.ModifierType.SHIFT_MASK) !== 0);
+        if (!menuKey)
             return Clutter.EVENT_PROPAGATE;
 
         this.hideTooltip();
@@ -657,7 +655,7 @@ export class WindowButton extends St.Button {
             return;
         }
 
-        this._beginAnimation();
+        const token = this._beginAnimation();
         this._marquee.ease({
             width: focused ? this._marquee.viewportWidth : 0,
             duration: focused
@@ -665,13 +663,13 @@ export class WindowButton extends St.Button {
                 : ANIMATION.PILL_RETRACT_MS,
             mode: EASING,
             onComplete: () => {
-                if (generation === this._pillGeneration) {
+                if (!this._destroyed && generation === this._pillGeneration) {
                     if (focused)
                         this._marquee.setScrollingEnabled(true);
                     else
                         this._finishRetract(generation);
                 }
-                this._endAnimation();
+                this._endAnimation(token);
             },
         });
     }
@@ -683,8 +681,10 @@ export class WindowButton extends St.Button {
      * @private
      */
     _finishRetract(generation) {
-        if (generation !== this._pillGeneration || this._entry.focused)
+        if (this._destroyed ||
+            generation !== this._pillGeneration || this._entry.focused) {
             return;
+        }
 
         this._marquee.hide();
         this._contentSpacer.hide();
@@ -695,25 +695,32 @@ export class WindowButton extends St.Button {
     /**
      * Track a running animation; the first one notifies the taskbar.
      *
+     * Each animation owns a unique token. A completion can only remove its
+     * own token, so a stale callback from an animation that was reset can
+     * never decrement a newer animation's state.
+     *
+     * @returns {number} token identifying this animation
      * @private
      */
     _beginAnimation() {
-        this._animationCount++;
-        if (this._animationCount === 1)
+        const token = this._nextAnimationToken++;
+        this._animationTokens.add(token);
+        if (this._animationTokens.size === 1)
             this.emit('animation-started');
+        return token;
     }
 
     /**
      * Complete one tracked animation; the last one notifies the taskbar.
      *
+     * @param {number} token - token returned by _beginAnimation()
      * @private
      */
-    _endAnimation() {
-        if (this._animationCount === 0)
+    _endAnimation(token) {
+        if (this._destroyed || !this._animationTokens.delete(token))
             return;
 
-        this._animationCount--;
-        if (this._animationCount === 0)
+        if (this._animationTokens.size === 0)
             this.emit('animation-settled');
     }
 
@@ -723,11 +730,12 @@ export class WindowButton extends St.Button {
      * @private
      */
     _resetAnimations() {
-        if (this._animationCount === 0)
+        if (this._animationTokens.size === 0)
             return;
 
-        this._animationCount = 0;
-        this.emit('animation-settled');
+        this._animationTokens.clear();
+        if (!this._destroyed)
+            this.emit('animation-settled');
     }
 
     /**

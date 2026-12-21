@@ -245,6 +245,25 @@ async function runScenario() {
         gammaMarquee.get_transition('width') === null,
     'no width transitions may remain after convergence');
 
+    // Animation accounting is identity-based: a stale completion from a
+    // reset animation must not settle a newer one.
+    gammaButton._resetAnimations();
+    let settledCount = 0;
+    const settledSignal = gammaButton.connect('animation-settled',
+        () => settledCount++);
+    const staleToken = gammaButton._beginAnimation();
+    gammaButton._resetAnimations();
+    const currentToken = gammaButton._beginAnimation();
+    gammaButton._endAnimation(staleToken);
+    assert(gammaButton._animationTokens.has(currentToken),
+        'stale animation completion must not remove the newer animation');
+    assert(settledCount === 1,
+        'settled must not be emitted while the newer animation is running');
+    gammaButton._endAnimation(currentToken);
+    assert(settledCount === 2,
+        'settled must be emitted when the current animation completes');
+    gammaButton.disconnect(settledSignal);
+
     // ---------------------------------------------------------------------
     // Opening a window grows its icon, then expands a focused pill
     // ---------------------------------------------------------------------
@@ -360,6 +379,23 @@ async function runScenario() {
     'overflow button transition completes');
     assert(taskbar.overflowEntries.length > 0,
         'some windows must overflow');
+    assert(overflowButton.can_focus,
+        'the overflow button must be keyboard focusable');
+
+    // A failed panel lookup must not permanently disable overflow: the next
+    // successful measurement redistributes again.
+    assert(taskbar._getLeftBox() ===
+        Main.panel.statusArea[ROLE].container.get_parent(),
+    'left box lookup must use the taskbar ancestry');
+    const originalLeftBoxLookup = taskbar._getLeftBox;
+    taskbar._getLeftBox = () => null;
+    taskbar._queueLayoutUpdate();
+    await waitFor(() => taskbar.availableWidth === -1,
+        'width unavailable while the panel box lookup fails');
+    taskbar._getLeftBox = originalLeftBoxLookup;
+    taskbar._queueLayoutUpdate();
+    await waitFor(() => taskbar.availableWidth > 0,
+        'width and overflow recover after the lookup succeeds again');
 
     stopClient(batchProc);
     await waitFor(() => taskbar.overflowButton === null,
@@ -370,16 +406,34 @@ async function runScenario() {
         'all close animations finish after mass removal');
 
     // ---------------------------------------------------------------------
+    // Rapid layout requests coalesce into one source
+    // ---------------------------------------------------------------------
+    await waitFor(() => taskbar._layoutSourceId === 0 &&
+        taskbar._animationIds.size === 0,
+    'layout and animations idle before scheduling test');
+    taskbar._queueLayoutUpdate();
+    const pendingLayoutSource = taskbar._layoutSourceId;
+    assert(pendingLayoutSource > 0, 'layout update must be scheduled');
+    taskbar._queueLayoutUpdate();
+    assert(taskbar._layoutSourceId === pendingLayoutSource,
+        'redundant layout requests must share one idle source');
+    await waitFor(() => taskbar._layoutSourceId === 0,
+        'coalesced layout source runs and clears');
+
+    // ---------------------------------------------------------------------
     // Teardown while an animation is active
     // ---------------------------------------------------------------------
     alphaWindow.activate(global.get_current_time());
     await Scripting.sleep(30);
+    taskbar._queueLayoutUpdate();
     await disableExtension();
 
     assert(!(ROLE in Main.panel.statusArea),
         'indicator must be removed from the panel');
     assert(taskbar.closingCount === 0,
         'no closing animations may survive disable');
+    assert(taskbar._layoutSourceId === 0 && !taskbar._layoutPending,
+        'teardown must cancel pending layout work');
     assert(Main.uiGroup.get_children().every(child =>
         !child.name?.startsWith('gnome-minitaskbar-window-')),
     'no taskbar window actors may remain in the UI group');

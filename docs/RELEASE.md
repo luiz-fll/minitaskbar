@@ -39,6 +39,7 @@ The package contains only runtime files:
 metadata.json
 extension.js
 stylesheet.css
+schemas/org.gnome.shell.extensions.gnome-minitaskbar.gschema.xml
 src/animations.js
 src/marqueeLabel.js
 src/overflowMenu.js
@@ -49,6 +50,10 @@ src/windowContextMenu.js
 src/windowOrder.js
 src/windowTracker.js
 ```
+
+`gnome-extensions install` compiles the schema into
+`schemas/gschemas.compiled` inside the installed extension directory; the
+compiled file is not part of the source tree or the package.
 
 Not shipped: `docs/`, `tests/`, `scripts/`, `SPECIFICATION.md`,
 `IMPLEMENTATION_PLAN.md`, `README.md`, `dist/`, logs, or any build artifact.

@@ -68,34 +68,45 @@ the specification/plan documents.
 - Tracked state includes title, focus, workspace (object and index),
   all-workspaces, minimized, maximized, and `Shell.App` association
   (object/id/name/icon).
-- A `Meta.Window` is eligible when it is alive, not override-redirect, has type
-  `NORMAL`/`DIALOG`/`MODAL_DIALOG`, is not skip-taskbar, is not an attached
-  dialog, and (for dialogs) has no transient parent.
-- Focus always comes from `Meta.Display.focus_window`; the extension never
-  implements its own focus policy.
+- A `Meta.Window` is eligible when it is not override-redirect, has type
+  `NORMAL`/`DIALOG`/`MODAL_DIALOG`, is not skip-taskbar, and is not an attached
+  dialog or (for dialogs) a transient child. Application responsiveness is not
+  part of eligibility.
+- Focus comes from `Meta.Display.focus_window`; the extension never implements
+  its own focus policy. A focused transient dialog is resolved to its eligible
+  taskbar ancestor, mirroring `Shell.WindowTracker`'s focus-app behavior.
 
 `WindowEntry` objects are live tracker-owned snapshots. Consumers treat them
 as read-only.
 
 ## Localization
 
-Standard window-management labels in the context menu come from Mutter's
-gettext domain (`gettext.domain('mutter')`), reusing its existing catalog
-rather than duplicating translations:
+Standard window-management labels in the context menu come from GNOME Shell's
+gettext domain (`gettext.domain('gnome-shell')`), using the exact msgids of the
+Shell's own window menu rather than duplicating translations:
 
-| Action | Mutter msgid |
+| Action | Shell msgid |
 |---|---|
-| Minimize | `Hide window` |
-| Restore / Unmaximize | `Restore window` |
-| Maximize | `Maximize window` |
-| Close | `Close window` |
+| Minimize | `Hide` |
+| Restore / Unmaximize | `Restore` |
+| Maximize | `Maximize` |
+| Close | `Close` |
+
+Workspace rows are listed directly in the context menu after a separator. They
+reuse Mutter's generated workspace name:
+
+| Item | Mutter msgid |
+|---|---|
 | Workspace name | `Workspace %d` |
 
-Workspace rows are listed directly in the context menu after a separator.
+Mutter's `Workspace %d` is the name Mutter generates for unnamed workspaces
+(`src/core/prefs.c`); it is not a keyboard-shortcut description. GNOME Shell has
+no workspace-number msgid.
 
-Extension-specific strings (workspace labels, overflow labels) keep using the
+Extension-specific strings (overflow labels and similar) keep using the
 extension's own gettext domain. English remains the automatic fallback when a
-catalog or entry is missing.
+catalog or entry is missing. No extension `.po` files duplicate strings already
+provided by the Shell or Mutter domains.
 
 ## Authoritative ordering
 
@@ -114,6 +125,10 @@ catalog or entry is missing.
 - `displaceForLeftExpansion(focusedId, k)` moves the focused entry ahead of up
   to `k` immediately preceding entries and appends those displaced entries
   behind the remaining sequence, preserving their relative order.
+- Explicit ordering changes are persisted in the extension's GSettings schema
+  (`window-order`, type `as`) and restored on enable, because GNOME Shell
+  disables ordinary extensions while the session is locked. Stale ids are
+  ignored.
 
 For `A B C D` with `C` focused:
 

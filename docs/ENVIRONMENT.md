@@ -109,7 +109,8 @@ The Phase 5 pill/title test (`tests/automation/phase5.js`) verifies the focused
 pill, fixed viewport and pill dimensions across short, long, and changing titles,
 continuous marquee offset advancement with a repetition gap, edge fades,
 marquee stop on focus loss, the below-panel full-title tooltip for focused and
-inactive windows, and teardown of marquee timers and tooltip actors on disable.
+inactive windows, reuse of one persistent tooltip actor, and teardown of the
+marquee timeline and tooltip actor on disable (including C-side destruction).
 See `docs/TASKBAR_RENDERING.md`.
 
 The Phase 6 interaction test (`tests/automation/phase6.js`) verifies left-click
@@ -118,8 +119,9 @@ inactive windows, preserved maximized state, context-menu labels and actions
 for minimize/restore, maximize/unmaximize, and close, the workspace list's
 per-workspace dot indicator, workspace movement semantics (following only a
 focused window), drag-and-drop reordering through the pointer-drag signal path
-(including cancellation and teardown mid-drag), and menu teardown on disable.
-See `docs/TASKBAR_RENDERING.md`.
+(including cancellation and teardown mid-drag), closing an unresponsive but
+managed window, stale-menu safety after unmanage, keyboard context menus, and
+menu teardown on disable. See `docs/TASKBAR_RENDERING.md`.
 
 The Phase 7 overflow test (`tests/automation/phase7.js`) spawns twelve real
 windows and verifies available-width measurement, the overflow button appearing

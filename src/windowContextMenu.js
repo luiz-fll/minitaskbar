@@ -7,8 +7,11 @@ import {domain} from 'gettext';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-// Standard window-management vocabulary is already translated by Mutter.
-// Reuse its domain instead of duplicating those strings in the extension.
+// Standard window-management vocabulary comes from GNOME Shell's own
+// translation domain so the menu uses the same words as the Shell's window
+// menu. Workspace numbering has no Shell msgid; Mutter owns the generated
+// workspace name "Workspace %d".
+const ShellTranslations = domain('gnome-shell');
 const MutterTranslations = domain('mutter');
 
 /**
@@ -68,6 +71,20 @@ export class WindowContextMenu {
         this._entry = button.entry;
         this._window = this._entry.window;
         this._workspaceItems = [];
+        this._unmanaged = false;
+        this._unmanagedId = 0;
+
+        // The menu is a snapshot and stays open while the window may close.
+        // `unmanaged` is Mutter's authoritative "no longer managed" signal
+        // (it is unrelated to application responsiveness).
+        try {
+            this._unmanagedId = this._window.connect('unmanaged', () => {
+                this._unmanaged = true;
+                this._menu?.close();
+            });
+        } catch (error) {
+            // A window that is already going away cannot be watched.
+        }
 
         this._menu = new PopupMenu.PopupMenu(button, 0.5, St.Side.TOP);
         this._menu.actor.add_style_class_name(
@@ -116,11 +133,21 @@ export class WindowContextMenu {
 
     /** Close and destroy the menu and its items. */
     destroy() {
+        if (this._unmanagedId) {
+            try {
+                this._window?.disconnect(this._unmanagedId);
+            } catch (error) {
+                // The window may already be disposed.
+            }
+            this._unmanagedId = 0;
+        }
+
         if (!this._menu)
             return;
 
         const menu = this._menu;
         this._menu = null;
+        this._window = null;
         this._minimizeItem = null;
         this._maximizeItem = null;
         this._closeItem = null;
@@ -142,8 +169,8 @@ export class WindowContextMenu {
         const minimized = window.minimized;
         this._minimizeItem = this._menu.addAction(
             minimized
-                ? MutterTranslations.gettext('Restore window')
-                : MutterTranslations.gettext('Hide window'),
+                ? ShellTranslations.gettext('Restore')
+                : ShellTranslations.gettext('Hide'),
             () => this._minimizeOrRestore());
         // Restoring a minimized window stays available even if minimizing is
         // not supported.
@@ -152,8 +179,8 @@ export class WindowContextMenu {
 
         this._maximizeItem = this._menu.addAction(
             window.is_maximized()
-                ? MutterTranslations.gettext('Restore window')
-                : MutterTranslations.gettext('Maximize window'),
+                ? ShellTranslations.gettext('Restore')
+                : ShellTranslations.gettext('Maximize'),
             () => this._maximizeOrUnmaximize());
         if (!window.can_maximize())
             this._maximizeItem.setSensitive(false);
@@ -161,7 +188,7 @@ export class WindowContextMenu {
         this._menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
         this._closeItem = this._menu.addAction(
-            MutterTranslations.gettext('Close window'),
+            ShellTranslations.gettext('Close'),
             () => this._closeWindow());
         if (!window.can_close())
             this._closeItem.setSensitive(false);
@@ -194,20 +221,28 @@ export class WindowContextMenu {
     }
 
     /**
-     * Whether the target window is still alive and actionable. The menu is a
-     * snapshot, so the window may have been closed while it stayed open.
+     * Whether the target window is still managed. The menu is a snapshot, so
+     * the window may have been closed while it stayed open. Application
+     * responsiveness is deliberately not part of this check.
      *
      * @returns {boolean} whether actions may run
      */
     _isWindowUsable() {
-        if (!this._window)
+        return Boolean(this._window) && !this._unmanaged;
+    }
+
+    /**
+     * Re-check one window capability immediately before an action.
+     *
+     * @param {string} method - Meta.Window capability method
+     * @returns {boolean} whether the action is currently allowed
+     */
+    _can(method) {
+        if (!this._isWindowUsable())
             return false;
 
         try {
-            const alive = typeof this._window.is_alive === 'function'
-                ? this._window.is_alive()
-                : this._window.is_alive;
-            return Boolean(alive);
+            return Boolean(this._window[method]());
         } catch (error) {
             return false;
         }
@@ -224,14 +259,14 @@ export class WindowContextMenu {
         if (window.minimized) {
             window.unminimize();
             Main.activateWindow(window, timestamp);
-        } else if (window.can_minimize()) {
+        } else if (this._can('can_minimize')) {
             window.minimize();
         }
     }
 
     /** @private */
     _maximizeOrUnmaximize() {
-        if (!this._isWindowUsable() || !this._window.can_maximize())
+        if (!this._can('can_maximize'))
             return;
 
         const window = this._window;
@@ -246,7 +281,7 @@ export class WindowContextMenu {
 
     /** @private */
     _closeWindow() {
-        if (!this._isWindowUsable() || !this._window.can_close())
+        if (!this._can('can_close'))
             return;
 
         this._window.delete(global.get_current_time());

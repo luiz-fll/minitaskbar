@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.gnome-minitaskbar"
+          path="/org/gnome/shell/extensions/gnome-minitaskbar/">
+    <key name="window-order" type="as">
+      <default>[]</default>
+      <summary>Taskbar window order</summary>
+      <description>
+        Meta.Window ids in the user's taskbar order. Entries are only
+        meaningful within one login session; ids that no longer exist are
+        ignored when the order is restored.
+      </description>
+    </key>
+  </schema>
+</schemalist>

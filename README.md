@@ -14,15 +14,17 @@ See `SPECIFICATION.md` for the functional specification and
 Phases 0–11 are complete. The extension discovers and tracks eligible windows
 across workspaces, maintains one authoritative ordered window array, renders
 taskbar items with an animated focused pill, scrolling edge-faded title, hover
-tooltip, click actions, drag-and-drop reordering, and a right-click context
-menu. The layout dynamically distributes items between the taskbar and an
-overflow menu, expanding the focused pill leftward with persistent array
+tooltip, click actions, keyboard accessibility, drag-and-drop reordering, and a
+context menu. The layout dynamically distributes items between the taskbar and
+an overflow menu, expanding the focused pill leftward with persistent array
 reordering when needed. Open, close, pill, reorder, and overflow transitions
-are animated and cancel safely on rapid changes. A robustness pass covers
-same- and different-application windows, multiple workspaces, minimized and
-maximized states, dynamic titles, rapid lifecycle changes, panel-width changes,
-and repeated enable/disable reloads. Monitor hotplug remains unverified in the
-headless harness.
+are animated and cancel safely on rapid changes. Standard context-menu labels
+reuse GNOME Shell's translations and workspace names reuse Mutter's. User
+ordering is persisted in GSettings so it survives the lock screen. A robustness
+pass covers same- and different-application windows, multiple workspaces,
+minimized and maximized states, dynamic titles, rapid lifecycle changes,
+panel-width changes, and repeated enable/disable reloads. Monitor hotplug
+remains unverified in the headless harness.
 
 Documentation:
 
@@ -172,8 +174,9 @@ gnome-extensions pack -f -o dist --extra-source=src .
 ```
 
 The resulting `dist/gnome-minitaskbar@local.shell-extension.zip` contains only
-`metadata.json`, `extension.js`, `stylesheet.css`, and the JavaScript modules in
-`src/`. Documentation, tests, scripts, and the specification are not shipped.
+`metadata.json`, `extension.js`, `stylesheet.css`, the GSettings schema, and the
+JavaScript modules in `src/`. Documentation, tests, scripts, and the
+specification are not shipped. `gnome-extensions install` compiles the schema.
 See `docs/RELEASE.md` for the verified contents and the release checklist.
 
 Install into a GNOME Shell 51 session (never the host session during

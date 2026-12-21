@@ -7,7 +7,7 @@ import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 
 const UUID = 'gnome-minitaskbar@local';
-const MutterTranslations = domain('mutter');
+const ShellTranslations = domain('gnome-shell');
 const ROLE = 'gnome-minitaskbar';
 const TIMEOUT_MS = 7000;
 const POLL_MS = 50;
@@ -252,13 +252,13 @@ async function runScenario() {
     assert(contextMenu.sourceButton === betaButton,
         'context menu must be anchored to the clicked button');
     assert(contextMenu.minimizeItem.label.text ===
-        MutterTranslations.gettext('Hide window'),
+        ShellTranslations.gettext('Hide'),
     'unminimized window menu must offer Mutter\'s minimize label');
     assert(contextMenu.maximizeItem.label.text ===
-        MutterTranslations.gettext('Maximize window'),
+        ShellTranslations.gettext('Maximize'),
     'unmaximized window menu must offer Mutter\'s maximize label');
     assert(contextMenu.closeItem.label.text ===
-        MutterTranslations.gettext('Close window'),
+        ShellTranslations.gettext('Close'),
     'context menu must offer Mutter\'s close label');
     assert(contextMenu.workspaceItems.length ===
         global.workspace_manager.get_n_workspaces(),
@@ -267,15 +267,31 @@ async function runScenario() {
         item.get_parent() === contextMenu.menu.box),
     'workspace entries must be direct menu children, not a submenu');
 
+    // Open popups suppress hover tooltips (Dash behavior), and opening one
+    // cancels an already armed hover delay.
+    assert(taskbar.buttons.every(button => !button.tooltipEnabled),
+        'open context menu must suppress taskbar tooltips');
+    const hoverProbe = taskbar.buttons.find(button => button !== betaButton);
+    hoverProbe._scheduleTooltip();
+    assert(hoverProbe._tooltipTimeoutId > 0,
+        'hover delay must be armed for the suppression test');
+    betaButton.emit('context-menu-requested');
+    await Scripting.waitLeisure();
+    contextMenu = taskbar.contextMenu;
+    assert(hoverProbe._tooltipTimeoutId === 0,
+        'opening a menu must cancel a pending hover delay');
+
     contextMenu.minimizeItem.activate(null);
     await waitFor(() => betaWindow.minimized && betaEntry.minimized,
         'context menu minimizes the window');
+    await waitFor(() => taskbar.buttons.every(button => button.tooltipEnabled),
+        'closing the context menu must re-enable tooltips');
 
     betaButton.emit('context-menu-requested');
     await Scripting.waitLeisure();
     contextMenu = taskbar.contextMenu;
     assert(contextMenu.minimizeItem.label.text ===
-        MutterTranslations.gettext('Restore window'),
+        ShellTranslations.gettext('Restore'),
     'minimized window menu must offer Mutter\'s restore label');
     contextMenu.minimizeItem.activate(null);
     await waitFor(() => !betaWindow.minimized && betaEntry.focused,
@@ -292,7 +308,7 @@ async function runScenario() {
     await Scripting.waitLeisure();
     contextMenu = taskbar.contextMenu;
     assert(contextMenu.maximizeItem.label.text ===
-        MutterTranslations.gettext('Restore window'),
+        ShellTranslations.gettext('Restore'),
     'maximized window menu must offer Mutter\'s restore label');
     contextMenu.maximizeItem.activate(null);
     await waitFor(() => !betaWindow.is_maximized() && !betaEntry.maximized,
@@ -449,16 +465,30 @@ async function runScenario() {
     assertTaskbarOrder(taskbar, order, 'after drag cancellation');
 
     // ---------------------------------------------------------------------
-    // Close action
+    // Close action: application responsiveness must not block it
     // ---------------------------------------------------------------------
+    // is_alive only tracks ping responses; an unresponsive application is
+    // still closable and must remain actionable in the menu.
+    Object.defineProperty(gammaWindow, 'is_alive',
+        {configurable: true, value: false});
     gammaButton.emit('context-menu-requested');
     await Scripting.waitLeisure();
     contextMenu = taskbar.contextMenu;
+    assert(contextMenu._isWindowUsable(),
+        'unresponsive but managed window must stay usable');
     contextMenu.closeItem.activate(null);
     await waitFor(() => findWindowByTitle('Phase6 Gamma') === null,
         'window closed from the context menu');
     await waitFor(() => taskbar.getButtonById(gammaEntry.id) === null,
         'closed window button removed');
+
+    // The menu is a snapshot: once the window is unmanaged, its captured
+    // actions must become no-ops instead of touching a disposed window.
+    assert(!contextMenu._isWindowUsable(),
+        'menu must reject a window that has been unmanaged');
+    contextMenu._closeWindow();
+    contextMenu._maximizeOrUnmaximize();
+    contextMenu._minimizeOrRestore();
 
     // ---------------------------------------------------------------------
     // Teardown during an active drag

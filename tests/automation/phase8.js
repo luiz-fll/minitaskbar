@@ -284,7 +284,8 @@ async function runScenario() {
     // ---------------------------------------------------------------------
     // Leftward expansion: focus an overflowed window, displace predecessors
     // ---------------------------------------------------------------------
-    const target = taskbar.overflowEntries[0];
+    const target = await waitFor(() => taskbar.overflowEntries[0],
+        'an overflowed window is available as expansion target');
     const targetId = target.id;
     const orderBefore = order.entries.map(entry => entry.id);
     const targetIndexBefore = order.indexOf(targetId);
@@ -370,6 +371,30 @@ async function runScenario() {
         assertConsistent(taskbar, order,
             `repeated focus change ${iteration}`);
     }
+
+    // ---------------------------------------------------------------------
+    // Overflow menu stays ordered through an animated removal
+    // ---------------------------------------------------------------------
+    const overflowMenu = taskbar.overflowMenu;
+    assert(overflowMenu, 'overflow menu must exist with the overflow button');
+    overflowMenu.open();
+    await Scripting.waitLeisure();
+    const menuIds = () => overflowMenu.items
+        .map(item => item.entry.id).join(',');
+    const overflowIds = () => taskbar.overflowEntries
+        .map(entry => entry.id).join(',');
+    assert(menuIds() === overflowIds(),
+        'overflow menu must mirror the overflow suffix in order');
+
+    const overflowVictim = taskbar.overflowEntries[0];
+    overflowVictim.window.delete(global.get_current_time());
+    await waitFor(() =>
+        !taskbar.overflowEntries.some(entry => entry.id === overflowVictim.id),
+    'victim removed from the overflow suffix');
+    await waitFor(() => menuIds() === overflowIds(),
+        'overflow menu order must survive the removal animation');
+    overflowMenu.close();
+    await Scripting.waitLeisure();
 
     // ---------------------------------------------------------------------
     // Manual reordering recalculates the layout

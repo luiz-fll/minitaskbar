@@ -385,7 +385,7 @@ async function runScenario() {
         'remove after reordering shifts remaining entries');
 
     // ---------------------------------------------------------------------
-    // Authoritative model teardown and fresh stable-sequence seed
+    // Authoritative model teardown and persisted-order restore
     // ---------------------------------------------------------------------
     const oldOrder = order;
     const oldTracker = tracker;
@@ -409,18 +409,30 @@ async function runScenario() {
     ({tracker, order} = getModel());
     await waitFor(() => order.length === 4,
         're-enable seeds remaining windows');
-    const reenabledEntries = order.entries.map(entry =>
-        tracker.getEntryById(entry.id));
-    const expectedReenabled = tracker.entries.slice().sort((a, b) =>
-        a.stableSequence - b.stableSequence || a.id - b.id);
-    assert(reenabledEntries.every((entry, index) =>
-        entry === expectedReenabled[index]),
-    're-enable initial order must return to stable creation sequence');
-    assert(order.entries[0].id === alphaEntry.id &&
-        order.entries[1].id === gammaEntry.id &&
-        order.entries[2].id === deltaEntry.id &&
-        order.entries[3].id === epsilonEntry.id,
-    'remaining windows must be freshly ordered by creation sequence');
+    assert(order.entries.map(entry => entry.id).join(',') ===
+        [gammaEntry, deltaEntry, alphaEntry, epsilonEntry]
+            .map(entry => entry.id).join(','),
+    're-enable must restore the order persisted before disable');
+
+    // Stale and duplicate persisted ids are ignored while the known ids keep
+    // their saved relative order and newly discovered entries append.
+    const settings = getExtension().stateObj.getSettings();
+    settings.set_strv('window-order', [
+        '999999',
+        String(gammaEntry.id),
+        String(gammaEntry.id),
+        String(alphaEntry.id),
+    ]);
+    await disableExtension();
+    await enableExtension();
+    ({tracker, order} = getModel());
+    await waitFor(() => order.length === 4,
+        're-enable with reconciled persisted order');
+    assert(order.entries.map(entry => entry.id).join(',') ===
+        [gammaEntry, alphaEntry, deltaEntry, epsilonEntry]
+            .map(entry => entry.id).join(','),
+    'stale ids must be dropped, duplicates ignored, unknown entries appended');
+    settings.set_strv('window-order', []);
 
     await disableExtension();
 }

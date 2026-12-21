@@ -4,6 +4,7 @@ dist/
 *.shell-extension.zip
 node_modules/
 docs/api/
+schemas/gschemas.compiled
 
 # Local test and development artifacts
 .dev/

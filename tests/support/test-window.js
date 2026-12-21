@@ -13,6 +13,7 @@ const options = {
     width: 320,
     height: 200,
     transientTitle: null,
+    nestedTransientTitle: null,
     modal: false,
     count: 1,
     appId: 'org.gnome.MiniTaskbarTestClient',
@@ -30,6 +31,8 @@ for (let i = 0; i < ARGV.length; i++) {
         options.height = Number.parseInt(ARGV[++i], 10);
     else if (arg === '--transient-title')
         options.transientTitle = ARGV[++i];
+    else if (arg === '--nested-transient-title')
+        options.nestedTransientTitle = ARGV[++i];
     else if (arg === '--modal')
         options.modal = true;
     else if (arg === '--count')
@@ -67,8 +70,9 @@ application.connect('activate', () => {
 
     const window = windows[0];
 
+    let transientWindow = null;
     if (options.transientTitle !== null) {
-        const transientWindow = new Gtk.Window({
+        transientWindow = new Gtk.Window({
             title: options.transientTitle,
             transient_for: window,
             modal: options.modal,
@@ -76,6 +80,17 @@ application.connect('activate', () => {
             default_height: 120,
         });
         transientWindow.present();
+    }
+
+    if (options.nestedTransientTitle !== null && transientWindow !== null) {
+        const nestedWindow = new Gtk.Window({
+            title: options.nestedTransientTitle,
+            transient_for: transientWindow,
+            modal: true,
+            default_width: 200,
+            default_height: 100,
+        });
+        nestedWindow.present();
     }
 
     if (options.altTitle !== null) {

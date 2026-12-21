@@ -546,6 +546,39 @@ If a feature cannot be tested in the current environment, mark it as implemented
 
 **Deliverable:** A documented and reproducible GNOME Shell 51 extension.
 
+### Review hardening pass
+
+Independent review findings were verified against GNOME Shell 51.2 / Mutter
+51.2 sources before changing anything.
+
+- [x] Keep unresponsive but managed windows in the taskbar (`is-alive` is a
+  ping result, not managedness) and keep their menu actions available.
+- [x] Reject context-menu actions once the window is unmanaged.
+- [x] Resolve focused transient dialogs to their eligible taskbar ancestor,
+  including nested chains and a parent leaving/returning to the taskbar.
+- [x] Read the panel icon size from the active theme via
+  `St.ThemeNode.lookup_length('icon-size')` with a logged fallback.
+- [x] Confirm that GNOME Shell disables ordinary extensions on the lock screen
+  and persist user ordering in the extension's GSettings schema.
+- [x] Replace animation counter arithmetic with per-animation identity tokens.
+- [x] Run actor cleanup from the Clutter `destroy` signal so C-side destruction
+  stops marquee timelines and tooltip chrome.
+- [x] Replace the create-per-hover tooltip and its deferred destroy with one
+  persistent Dash-style tooltip actor.
+- [x] Drive marquee scrolling from a frame-clock `Clutter.Timeline` instead of a
+  GLib timeout.
+- [x] Keep idle-based layout scheduling (it already completes before redraw),
+  and test coalescing plus teardown cancellation.
+- [x] Derive the panel left box from the taskbar's ancestry and recover
+  overflow after a failed width lookup.
+- [x] Use GNOME Shell's own window-menu msgids (`Hide`, `Restore`,
+  `Maximize`, `Close`) and Mutter's `Workspace %d`.
+- [x] Make taskbar items and the overflow button keyboard focusable with Menu /
+  Shift+F10 context menus.
+- [x] Make drag targeting RTL-aware; document headless RTL limitations.
+- [x] Re-verify all phase tests, smoke test, localization in `en`/`pt_BR`,
+  syntax checks, JSDoc generation, packaging, and teardown logs.
+
 ## 9. Testing Requirements
 
 Testing must cover both individual components and interactions between components.
