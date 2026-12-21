@@ -23,11 +23,11 @@
     "includeDate": false,
     "menu": {
       "Project README": {
-        "href": "../../README.md",
+        "href": "https://github.com/luiz-fll/minitaskbar/blob/main/README.md",
         "target": "_blank"
       },
       "Architecture": {
-        "href": "../ARCHITECTURE.md",
+        "href": "https://github.com/luiz-fll/minitaskbar/blob/main/docs/ARCHITECTURE.md",
         "target": "_blank"
       }
     }

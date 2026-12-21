@@ -43,8 +43,8 @@ for (let i = 0; i < ARGV.length; i++) {
         throw new Error(`Unknown argument: ${arg}`);
 }
 
-GLib.set_prgname('gnome-minitaskbar-test');
-GLib.set_application_name('Mini Taskbar Test');
+GLib.set_prgname('minitaskbar-test');
+GLib.set_application_name('MiniTaskbar Test');
 Gtk.init();
 
 const application = new Gtk.Application({

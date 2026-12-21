@@ -1,11 +1,12 @@
 {
-  "uuid": "gnome-minitaskbar@local",
-  "name": "Mini Taskbar",
+  "uuid": "minitaskbar@luiz-fll.github.io",
+  "name": "MiniTaskbar",
   "description": "A mini taskbar integrated into GNOME's top panel that represents individual windows.",
+  "url": "https://github.com/luiz-fll/minitaskbar",
   "shell-version": [
     "51"
   ],
-  "settings-schema": "org.gnome.shell.extensions.gnome-minitaskbar",
+  "settings-schema": "org.gnome.shell.extensions.minitaskbar",
   "version": 1,
   "version-name": "0.1.0"
 }

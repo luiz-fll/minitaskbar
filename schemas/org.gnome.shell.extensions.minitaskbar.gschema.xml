@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
-  <schema id="org.gnome.shell.extensions.gnome-minitaskbar"
-          path="/org/gnome/shell/extensions/gnome-minitaskbar/">
+  <schema id="org.gnome.shell.extensions.minitaskbar"
+          path="/org/gnome/shell/extensions/minitaskbar/">
     <key name="window-order" type="as">
       <default>[]</default>
       <summary>Taskbar window order</summary>

@@ -93,7 +93,7 @@ if [[ "$host_wayland" != /* && ! -S "$host_runtime/$host_wayland" ]]; then
     exit 1
 fi
 
-tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/gnome-minitaskbar-devkit.XXXXXX")"
+tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/minitaskbar-devkit.XXXXXX")"
 runtime_dir="$tmp_dir/runtime"
 home_dir="$tmp_dir/home"
 data_dir="$tmp_dir/data"
@@ -201,7 +201,7 @@ inner_script='
         sleep 0.1
     done
     /usr/bin/gnome-shell --devkit --wayland --no-x11 \
-        --wayland-display=gnome-minitaskbar-devkit
+        --wayland-display=minitaskbar-devkit
 '
 
 setsid env \

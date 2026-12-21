@@ -55,7 +55,7 @@ export function getPanelIconSize(
         throw new Error('the current theme defines no panel icon-size');
     } catch (error) {
         console.warn(
-            `Mini Taskbar: could not read the panel icon size, ` +
+            `MiniTaskbar: could not read the panel icon size, ` +
             `using ${FALLBACK_ICON_SIZE}px: ${error.message}`);
     }
 

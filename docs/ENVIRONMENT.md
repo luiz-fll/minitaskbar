@@ -69,7 +69,7 @@ Pack the extension and pass it to the same wrapper:
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/<script>.js
 ```
 
@@ -223,7 +223,7 @@ To install and enable an extension package inside the isolated shell:
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-devkit-shell.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip
 ```
 
 The extension is unpacked into the temporary `XDG_DATA_HOME`, and

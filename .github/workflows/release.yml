@@ -1,0 +1,86 @@
+name: Release package
+
+# Attach the built extension ZIP to the GitHub Release that triggered this
+# workflow. The release itself is created manually (tag + GitHub Release), not
+# by this workflow.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-attach:
+    name: Build and attach extension package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            gnome-shell libglib2.0-bin unzip
+
+      - name: Validate the GSettings schema
+        run: glib-compile-schemas --strict --dry-run schemas
+
+      - name: Build the extension package
+        run: |
+          mkdir -p dist
+          gnome-extensions pack -f -o dist --extra-source=src .
+
+      - name: Validate the extension package
+        run: |
+          set -euo pipefail
+          package="dist/minitaskbar@luiz-fll.github.io.shell-extension.zip"
+          test -f "$package" || {
+            echo "error: expected package $package was not created" >&2
+            exit 1
+          }
+
+          contents="$(unzip -Z1 "$package")"
+
+          required=(
+            metadata.json
+            extension.js
+            stylesheet.css
+            schemas/org.gnome.shell.extensions.minitaskbar.gschema.xml
+          )
+          while IFS= read -r file; do
+            required+=("$file")
+          done < <(find src -maxdepth 1 -type f -name '*.js' | sort)
+
+          for file in "${required[@]}"; do
+            if ! grep -qxF "$file" <<<"$contents"; then
+              echo "error: $file is missing from $package" >&2
+              exit 1
+            fi
+          done
+
+          if grep -qE '^(tests|docs|scripts|node_modules|dist)/' <<<"$contents"; then
+            echo "error: development files were packaged" >&2
+            exit 1
+          fi
+
+          unzip -p "$package" metadata.json | python3 -c '
+          import json, sys
+          metadata = json.load(sys.stdin)
+          assert metadata["uuid"] == "minitaskbar@luiz-fll.github.io", metadata
+          assert metadata["settings-schema"] == (
+              "org.gnome.shell.extensions.minitaskbar"), metadata
+          '
+
+          echo "Validated $package"
+          unzip -l "$package"
+
+      - name: Attach the package to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG" \
+            dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
+            --clobber

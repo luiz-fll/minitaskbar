@@ -4,7 +4,7 @@ Last verified against GNOME Shell 51.2 and Mutter 51.2 on 2026-12-20.
 
 ## Overview
 
-`gnome-minitaskbar` is a single GNOME Shell 51 extension written in GJS ES
+`MiniTaskbar` is a single GNOME Shell 51 extension written in GJS ES
 modules. It is organized as a one-directional pipeline: Mutter/Shell state is
 normalized into window entries, entries are ordered by one authoritative model,
 and the taskbar renders that model and its overflow. Menus and interactions act
@@ -242,11 +242,12 @@ See `docs/ENVIRONMENT.md` for full details. Summary:
 - Animation smoothness and visual appearance require interactive inspection.
 - Monitor hotplug is wired through `monitors-changed` but unverified in the
   headless environment.
-- Drag target math assumes left-to-right layout; RTL is not handled.
+- Drag targeting is RTL-aware; full RTL visual layout could not be verified in the headless compositor.
 - Rare non-fatal St/Clutter teardown allocation messages from destroying
   animated actors are a shell layout-queue race, not JavaScript errors.
-- The development UUID is `gnome-minitaskbar@local`; a public release would use
-  a globally unique id.
+- The extension UUID is `minitaskbar@luiz-fll.github.io`.
+- GitHub Pages deployment requires the repository's Pages source to be set to
+  GitHub Actions (a manual repository setting).
 - Items moving into overflow are hidden immediately; surrounding displacement
   and the overflow button animate.
 

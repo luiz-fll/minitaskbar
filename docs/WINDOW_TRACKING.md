@@ -209,7 +209,7 @@ array returned by `entries` as read-only snapshots of current state.
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase2.js
 ```
 

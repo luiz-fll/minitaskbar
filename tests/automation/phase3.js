@@ -4,7 +4,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Scripting from 'resource:///org/gnome/shell/ui/scripting.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 
-const UUID = 'gnome-minitaskbar@local';
+const UUID = 'minitaskbar@luiz-fll.github.io';
 const TIMEOUT_MS = 7000;
 const POLL_MS = 50;
 

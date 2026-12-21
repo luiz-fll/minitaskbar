@@ -88,7 +88,7 @@ if [[ -n "$extension" && ! -e "$extension" ]]; then
     exit 1
 fi
 
-tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/gnome-minitaskbar-test.XXXXXX")"
+tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/minitaskbar-test.XXXXXX")"
 runtime_dir="$tmp_dir/runtime"
 home_dir="$tmp_dir/home"
 mkdir -m 700 "$runtime_dir"

@@ -458,22 +458,22 @@ isolated headless shell:
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase4.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase5.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase6.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase7.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase8.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase9.js
 ```
 

@@ -1,10 +1,12 @@
-# gnome-minitaskbar
+# MiniTaskbar
 
 A mini taskbar integrated into GNOME's top panel, inspired by the Windows 7
 taskbar. Each eligible open window gets its own taskbar item; the focused window
 is shown with an expandable pill containing its icon and title.
 
-Target platform: **GNOME Shell 51** (GJS / ES Modules).
+- Repository: <https://github.com/luiz-fll/minitaskbar>
+- Extension UUID: `minitaskbar@luiz-fll.github.io`
+- Target platform: **GNOME Shell 51** (GJS / ES Modules)
 
 See `SPECIFICATION.md` for the functional specification and
 `IMPLEMENTATION_PLAN.md` for the phased implementation roadmap.
@@ -30,22 +32,28 @@ Documentation:
 
 - `docs/ARCHITECTURE.md` — component overview, data flow, panel integration.
 - `docs/WINDOW_TRACKING.md` — window filtering policy, tracker API and events.
-- `docs/WINDOW_ORDERING.md` — the authoritative ordering model.
+- `docs/WINDOW_ORDERING.md` — the authoritative ordering model and persistence.
 - `docs/TASKBAR_RENDERING.md` — pill, marquee, tooltip, interaction, overflow,
-  animations, and test coverage.
+  animations, accessibility, and test coverage.
 - `docs/ENVIRONMENT.md` — isolated test environments and their limitations.
-- `docs/RELEASE.md` — packaging, verification, and release checklist.
+- `docs/RELEASE.md` — packaging, release automation, and release checklist.
+- Generated API reference: <https://luiz-fll.github.io/minitaskbar/> (expected
+  URL; requires GitHub Pages to be enabled with GitHub Actions as its source,
+  see `docs/RELEASE.md`).
 
 ## Project structure
 
 ```
 .
+├── .github/workflows/     Release packaging and GitHub Pages deployment
 ├── docs/                  Architecture, tracking, environment, release docs
+├── schemas/               GSettings schema (window order persistence)
 ├── scripts/               Isolated test helpers
 ├── src/                   Extension source modules (packed into the extension)
 ├── tests/automation/      GNOME Shell automation test scripts
 ├── tests/support/         Isolated test client helpers
 ├── IMPLEMENTATION_PLAN.md
+├── LICENSE
 ├── SPECIFICATION.md
 └── README.md
 ```
@@ -60,6 +68,7 @@ Observed versions on the development host:
 - `dbus-run-session`
 - `gnome-shell-test-tool`
 - `gnome-extensions`
+- Node.js 20+ and npm (API documentation only)
 
 ## Development and testing
 
@@ -82,34 +91,34 @@ Pack the extension and run the automated phase tests
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase1.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase2.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase3.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase4.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase5.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase6.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase7.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase8.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase9.js
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase10.js
 ```
 
@@ -117,10 +126,10 @@ Localization is exercised in both target locales:
 
 ```sh
 LANGUAGE=pt_BR ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/localization.js
 LANGUAGE=en ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/localization.js
 ```
 
@@ -128,7 +137,7 @@ Additional automation scripts can be loaded the same way:
 
 ```sh
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/<script>.js
 ```
 
@@ -142,7 +151,7 @@ Optionally load an extension package inside it:
 
 ```sh
 ./scripts/run-devkit-shell.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip
 ```
 
 See `docs/ENVIRONMENT.md` for environment details and known limitations.
@@ -151,6 +160,8 @@ See `docs/ENVIRONMENT.md` for environment details and known limitations.
 
 JSDoc generates a browsable HTML API site from the source comments. It
 complements the hand-written documents under `docs/`; it does not replace them.
+The site is deployed to GitHub Pages on every push to `main` and is expected
+at <https://luiz-fll.github.io/minitaskbar/> once Pages is configured.
 
 Requirements: Node.js 20 or newer and npm.
 
@@ -162,7 +173,8 @@ npm run docs       # or: ./scripts/generate-docs.sh
 The generated site is written to `docs/api/index.html`. Configuration lives in
 `jsdoc.json` and covers `extension.js` plus every JavaScript module under
 `src/`. Generated documentation and `node_modules/` are gitignored and are not
-included in the extension package.
+included in the extension package. The Pages deployment publishes only
+`docs/api`.
 
 ## Release
 
@@ -173,15 +185,34 @@ mkdir -p dist
 gnome-extensions pack -f -o dist --extra-source=src .
 ```
 
-The resulting `dist/gnome-minitaskbar@local.shell-extension.zip` contains only
+The resulting
+`dist/minitaskbar@luiz-fll.github.io.shell-extension.zip` contains only
 `metadata.json`, `extension.js`, `stylesheet.css`, the GSettings schema, and the
 JavaScript modules in `src/`. Documentation, tests, scripts, and the
 specification are not shipped. `gnome-extensions install` compiles the schema.
-See `docs/RELEASE.md` for the verified contents and the release checklist.
+See `docs/RELEASE.md` for the verified contents, the automated release
+workflow, and the release checklist.
 
 Install into a GNOME Shell 51 session (never the host session during
 development) with:
 
 ```sh
-gnome-extensions install --force dist/gnome-minitaskbar@local.shell-extension.zip
+gnome-extensions install --force \
+    dist/minitaskbar@luiz-fll.github.io.shell-extension.zip
 ```
+
+### Upgrading from the pre-rename build
+
+The extension UUID and GSettings schema changed with the rename
+(`gnome-minitaskbar@local` → `minitaskbar@luiz-fll.github.io`, and
+`org.gnome.shell.extensions.gnome-minitaskbar` →
+`org.gnome.shell.extensions.minitaskbar`). GNOME treats them as a different
+extension and a different settings namespace: disable/remove the old build,
+install the new one, and expect the persisted window order from the old schema
+path not to be read. See `docs/RELEASE.md` for details.
+
+## License
+
+MiniTaskbar is distributed under the MIT License. See [LICENSE](LICENSE).
+
+Copyright (c) 2026 Luiz F. L. L.

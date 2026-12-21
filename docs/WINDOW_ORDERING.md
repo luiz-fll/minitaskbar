@@ -50,8 +50,11 @@ therefore destroyed on lock and re-created on unlock, which would discard an
 in-memory order. Instead of keeping the extension running on the lock screen,
 `WindowOrder` persists explicit ordering changes.
 
-- Schema: `org.gnome.shell.extensions.gnome-minitaskbar`, key `window-order`
-  (`as`, default `[]`), from `schemas/*.gschema.xml`.
+- Schema: `org.gnome.shell.extensions.minitaskbar`, key `window-order`
+  (`as`, default `[]`), from `schemas/*.gschema.xml`. The schema ID changed
+  with the project rename; settings under the previous
+  `org.gnome.shell.extensions.gnome-minitaskbar` ID are not read (see
+  `docs/RELEASE.md`).
 - The extension passes `this.getSettings()` into `WindowOrder`. A missing or
   broken schema only disables persistence; the taskbar still works.
 - Values are `Meta.Window.get_id()` strings. Ids are stable for the lifetime of
@@ -166,7 +169,7 @@ ignored, keeping membership by stable window id idempotent.
 ```sh
 gnome-extensions pack -f -o dist --extra-source=src .
 ./scripts/run-headless-test.sh \
-    --extension dist/gnome-minitaskbar@local.shell-extension.zip \
+    --extension dist/minitaskbar@luiz-fll.github.io.shell-extension.zip \
     tests/automation/phase3.js
 ```
 
