@@ -1,4 +1,7 @@
 # MiniTaskbar
+<p align="center">
+  <img width="425" height="240" alt="image" src="https://github.com/user-attachments/assets/eee65a4b-8a09-49cf-a44c-6c686ece41e8" />
+</p>
 
 A mini taskbar integrated into GNOME's top panel, inspired by the Windows 7
 taskbar. Each eligible open window gets its own taskbar item; the focused window
